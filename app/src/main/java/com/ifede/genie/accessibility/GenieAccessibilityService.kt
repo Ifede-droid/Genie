@@ -2,6 +2,8 @@ package com.ifede.genie.accessibility
 
 import android.accessibilityservice.AccessibilityService
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Toast
@@ -16,11 +18,15 @@ import java.util.concurrent.atomic.AtomicLong
 
 class GenieAccessibilityService : AccessibilityService() {
     private val ids = AtomicLong(0L)
+    private val handler = Handler(Looper.getMainLooper())
     private var currentObservationId = 0L
     private var currentPackage: String? = null
+    private var lastSnapshot: ScreenSnapshot? = null
     private val targets = mutableMapOf<Int, AccessibilityNodeInfo>()
     private var automationEnabled = true
     private var pendingConfirmation: GenieAction? = null
+    @Volatile var lastVerification: ActionResult? = null
+        private set
 
     override fun onServiceConnected() {
         instance = this
@@ -28,7 +34,7 @@ class GenieAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        // Observation is intentionally on-demand. Events do not transmit screen content.
+        // Observation is on-demand. Events never transmit screen content.
     }
 
     override fun onInterrupt() {
@@ -42,8 +48,7 @@ class GenieAccessibilityService : AccessibilityService() {
     }
 
     fun observeScreen(): ScreenSnapshot {
-        targets.values.forEach { it.recycle() }
-        targets.clear()
+        clearTargets()
         val root = rootInActiveWindow
         val packageName = root?.packageName?.toString()
         currentPackage = packageName
@@ -56,14 +61,19 @@ class GenieAccessibilityService : AccessibilityService() {
             packageName = packageName,
             observedAtMillis = System.currentTimeMillis(),
             elements = elements
-        )
+        ).also { lastSnapshot = it }
     }
 
     private fun collect(node: AccessibilityNodeInfo, output: MutableList<ScreenElement>, depth: Int) {
         if (depth > 24 || output.size >= 250) return
-        val text = node.text?.toString().orEmpty()
-        val description = node.contentDescription?.toString().orEmpty()
-        val label = (if (text.isNotBlank()) text else description).take(180)
+        val rawText = node.text?.toString().orEmpty()
+        val rawDescription = node.contentDescription?.toString().orEmpty()
+        val rawLabel = if (rawText.isNotBlank()) rawText else rawDescription
+        val label = when {
+            node.isPassword -> "••••••"
+            rawLabel.isNotBlank() -> rawLabel.take(180)
+            else -> ""
+        }
         val useful = label.isNotBlank() || node.isClickable || node.isEditable || node.isScrollable
         if (useful) {
             val id = output.size + 1
@@ -90,10 +100,12 @@ class GenieAccessibilityService : AccessibilityService() {
         }
     }
 
-    fun execute(action: GenieAction, confirmed: Boolean = false): ActionResult {
+    fun execute(action: GenieAction): ActionResult = executeInternal(action, approved = false)
+
+    private fun executeInternal(action: GenieAction, approved: Boolean): ActionResult {
         if (!automationEnabled) return ActionResult(ActionResultCode.STOPPED, "Genie automation is stopped.")
         ActionPolicy.validate(action)?.let { return it }
-        if (action.observationId != currentObservationId) {
+        if (action.observationId != currentObservationId || lastSnapshot?.observationId != action.observationId) {
             return ActionResult(ActionResultCode.REJECTED_TARGET, "The screen changed. Observe it again before acting.")
         }
         if (action.expectedPackage != null && action.expectedPackage != currentPackage) {
@@ -104,15 +116,24 @@ class GenieAccessibilityService : AccessibilityService() {
             return ActionResult(ActionResultCode.REJECTED_TARGET, "That target is no longer available.")
         }
         val label = node?.let { it.text?.toString() ?: it.contentDescription?.toString() }
-        if (ActionPolicy.requiresConfirmation(action, label) && !confirmed) {
+        if (ActionPolicy.requiresConfirmation(action, label) && !approved) {
             pendingConfirmation = action
-            return ActionResult(ActionResultCode.CONFIRMATION_REQUIRED, "This action needs your approval.")
+            return ActionResult(ActionResultCode.CONFIRMATION_REQUIRED, "This action needs your approval in the floating controls.")
         }
-        return perform(action, node)
+        val before = lastSnapshot
+        val success = perform(action, node)
+        if (!success) return ActionResult(ActionResultCode.EXECUTION_FAILED, "Android did not accept the action.")
+        pendingConfirmation = null
+        lastVerification = ActionResult(
+            ActionResultCode.EXECUTED_PENDING_VERIFICATION,
+            "Action started. Genie is checking the screen; it will not automatically retry."
+        )
+        handler.postDelayed({ verifyAfterAction(action, before) }, VERIFICATION_DELAY_MS)
+        return lastVerification!!
     }
 
-    private fun perform(action: GenieAction, node: AccessibilityNodeInfo?): ActionResult {
-        val success = when (action.type) {
+    private fun perform(action: GenieAction, node: AccessibilityNodeInfo?): Boolean =
+        when (action.type) {
             GenieActionType.GLOBAL_BACK -> performGlobalAction(GLOBAL_ACTION_BACK)
             GenieActionType.CLICK -> node?.isEnabled == true && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
             GenieActionType.TYPE_TEXT -> {
@@ -127,32 +148,52 @@ class GenieAccessibilityService : AccessibilityService() {
             GenieActionType.SCROLL_FORWARD -> node?.isScrollable == true && node.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
             GenieActionType.SCROLL_BACKWARD -> node?.isScrollable == true && node.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)
         }
-        pendingConfirmation = null
-        return if (success) {
-            ActionResult(ActionResultCode.SUCCESS, "Action accepted. Re-observe the screen to verify the result.")
-        } else {
-            ActionResult(ActionResultCode.EXECUTION_FAILED, "Android did not accept the action.")
+
+    private fun verifyAfterAction(action: GenieAction, before: ScreenSnapshot?) {
+        if (!automationEnabled) return
+        val after = observeScreen()
+        val changed = before != null && (
+            before.packageName != after.packageName ||
+                before.elements.map { it.role to it.label } != after.elements.map { it.role to it.label }
+            )
+        val verified = when (action.type) {
+            GenieActionType.TYPE_TEXT -> after.elements.any { it.label == action.text || it.label.contains(action.text.orEmpty()) }
+            GenieActionType.GLOBAL_BACK, GenieActionType.CLICK,
+            GenieActionType.SCROLL_FORWARD, GenieActionType.SCROLL_BACKWARD -> changed
         }
+        lastVerification = if (verified) {
+            ActionResult(ActionResultCode.VERIFIED, "The screen changed as expected. Check the current screen before continuing.")
+        } else {
+            ActionResult(ActionResultCode.VERIFICATION_UNCERTAIN, "The action was accepted, but its result could not be confirmed. No retry was made.")
+        }
+        Toast.makeText(this, lastVerification?.message, Toast.LENGTH_SHORT).show()
     }
 
     fun approvePendingAction(): ActionResult {
         val action = pendingConfirmation
             ?: return ActionResult(ActionResultCode.REJECTED_INPUT, "There is no action waiting for approval.")
-        return execute(action, confirmed = true)
+        pendingConfirmation = null
+        return executeInternal(action, approved = true)
     }
 
     fun stopAutomation() {
         automationEnabled = false
         pendingConfirmation = null
-        targets.values.forEach { it.recycle() }
-        targets.clear()
+        handler.removeCallbacksAndMessages(null)
+        clearTargets()
     }
 
     fun resumeAutomation() {
         automationEnabled = true
     }
 
+    private fun clearTargets() {
+        targets.values.forEach { runCatching { it.recycle() } }
+        targets.clear()
+    }
+
     companion object {
+        private const val VERIFICATION_DELAY_MS = 650L
         @Volatile private var instance: GenieAccessibilityService? = null
         fun current(): GenieAccessibilityService? = instance
         fun approveFromOverlay(): ActionResult {
