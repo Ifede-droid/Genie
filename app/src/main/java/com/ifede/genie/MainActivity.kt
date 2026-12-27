@@ -56,7 +56,6 @@ class MainActivity : Activity() {
             Toast.makeText(this, "Genie stopped.", Toast.LENGTH_SHORT).show()
             refreshStatus()
         })
-        root.addView(makeButton("Observe current screen") { showObservation() })
         val note = TextView(this).apply {
             text = "Privacy: screen data stays on this device in this build. No AI provider is connected. Sensitive content is not sent anywhere."
             textSize = 12f
@@ -92,23 +91,6 @@ class MainActivity : Activity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent) else startService(intent)
         GenieAccessibilityService.current()?.resumeAutomation()
         Toast.makeText(this, "Genie floating character started.", Toast.LENGTH_SHORT).show()
-    }
-
-    private fun showObservation() {
-        val service = GenieAccessibilityService.current()
-        if (service == null) {
-            Toast.makeText(this, "Enable Genie screen observation in Accessibility settings first.", Toast.LENGTH_LONG).show()
-            return
-        }
-        val snapshot = service.observeScreen()
-        val summary = snapshot.elements.take(12).joinToString("\n") {
-            "[${it.id}] ${it.role}: ${it.label}"
-        }.ifBlank { "No readable interface elements were found." }
-        android.app.AlertDialog.Builder(this)
-            .setTitle("Current screen • ${snapshot.packageName ?: "unknown app"}")
-            .setMessage(summary + if (snapshot.elements.size > 12) "\n…and ${snapshot.elements.size - 12} more" else "")
-            .setPositiveButton("Close", null)
-            .show()
     }
 
     private fun refreshStatus() {
