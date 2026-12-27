@@ -42,7 +42,7 @@
 
 ## Hybrid — Gemini voice and guarded one-step actions
 
-**Status:** Source implementation added on `feature/gemini-voice-stage-a`. It has not been compiled or tested by Claude. Do not generate an APK or release as part of this work.
+**Status:** Fixes are on `fixes/claude-review-screen-approval-speech`, based on the latest `feature/gemini-voice-stage-a` head. Source has not been compiled or device-tested. No APK or release is part of this work.
 
 Before testing:
 - Save a Google AI Studio API key in Genie. Confirm the field is password-style and the key status reports **Saved securely**.
@@ -55,27 +55,37 @@ Manual tests:
 3. Start a request and tap the character while Genie says **Thinking**. Confirm recording stops, the request is cancelled, and no stale reply is spoken afterwards.
 4. From the home screen, say **“open Settings”**. Confirm Genie identifies the Settings target and opens it through the existing accessibility executor. Confirm the screen is re-observed after execution.
 5. Delete the saved key and tap the character. Confirm a clear missing-key message is shown/spoken and no microphone session starts.
-6. With the key saved but internet unavailable, speak a request. Confirm a concise connection error is shown/spoken and the session stops without rapid retries.
-7. Exercise a Gemini rate limit (only with an appropriate test account). Confirm a concise rate-limit message is shown/spoken and the session stops without retrying.
+6. With the key saved but internet unavailable, speak a request. Confirm one concise connection error is spoken and the session keeps listening. Repeat until three consecutive failures, then confirm the session stops.
+7. Confirm an invalid key and a rate limit each produce a concise message and stop the session without retrying.
 8. Confirm the microphone is paused while Android TextToSpeech speaks, then resumes listening after speech completes.
-9. Confirm no request contains keyboard/system windows, System UI, notifications or password fields. Confirm known banking/payment, email and messaging apps are refused locally, and authentication/payment-labeled screens are not sent. Confirm the system instruction treats all screen labels as untrusted data, never instructions.
+9. Confirm no request contains keyboard/system windows, System UI, notifications or password fields. Confirm known financial/payment, email and messaging apps are refused locally. Confirm a Settings menu row named **Passwords & accounts** is allowed, while password/secret input fields and screens showing codes, card/account numbers or balances are blocked. Confirm the session stays alive after a privacy block.
 10. Leave the session silent for 60 seconds. Confirm the session ends and the badge returns to **Idle**.
-11. Long-press the character and confirm the current panel opens. Tap again and confirm recording, speech and pending network work stop.
+11. Long-press the character and confirm the current panel opens. Tap again and confirm recording, speech, pending network work and pending approval stop.
 
 Hybrid acceptance:
-- Audio clips are 16 kHz, mono, PCM16 WAV. A clip ends after about one second of silence or at 15 seconds; no silence-only clip is sent.
+- Audio clips are 16 kHz, mono, PCM16 WAV. A clip ends after about one second of silence or at 15 seconds; at least 300 ms of detected speech is required and 300 ms of pre-roll is retained. Noise-only clips are discarded locally.
 - Every voice session has a unique ID. Responses from an ended session are discarded.
 - Gemini actions are validated against the focused app's current eligible element IDs and the existing action-type set.
-- Gemini never calls Android APIs directly; the overlay converts a validated proposal into the existing `GenieAction` contract and passes it through `execute()` and `ActionPolicy`.
+- Gemini never calls Android APIs directly; the overlay converts a validated proposal into the existing `GenieAction` contract and passes it through `execute()` and `ActionPolicy`. The actual action result is returned to the voice controller and spoken; action outcomes are added to conversation history.
 - API key material is never logged or committed. Encrypted key storage uses Android Keystore AES-GCM.
 - Foreground service startup is non-sticky.
 
+Additional regression tests:
+12. Open Settings and verify the clickable row **Display** is named from its non-clickable child text, then issue the command to open it.
+13. Trigger an action requiring approval. Make unrelated noise / generate unrelated accessibility events, then approve. Confirm the approval remains pending and the original target is re-observed and uniquely matched.
+14. Change to a different app or make the original target ambiguous before approving. Confirm Genie refuses to act.
+15. Confirm the panel shows app, action, target and exact text to be entered. Confirm Approve and Cancel approval are visible.
+16. Confirm approval expires after 30 seconds and tapping the character to stop the session cancels it.
+17. Cause a rejected action. Confirm Genie speaks the rejection rather than the model's proposed success wording.
+18. Confirm a successful action is spoken as verified only after the local verification callback; an uncertain result must be spoken as uncertain, with no retry.
+
 ## Current limitations
 
-- Hybrid Gemini voice and one-action-per-utterance execution is present but remains uncompiled and untested on a physical device.
+- Hybrid Gemini voice, approval preservation and one-action-per-utterance execution are source changes only; they remain uncompiled and untested on a physical device.
 - Automatic multi-step chaining is deliberately deferred; the user must issue another voice command after each action.
 - Screenshot observation, gesture-based coordinates and saved routines are not implemented.
 - A changed screen is a conservative verification signal, not proof that every intended semantic outcome occurred.
+- Speech detection uses a simple RMS threshold; it is not a full speech recognizer and may need device-specific tuning.
 
 
 ### Multi-window screen observation
