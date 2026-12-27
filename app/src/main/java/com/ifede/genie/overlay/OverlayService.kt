@@ -255,7 +255,7 @@ class OverlayService : Service() {
     }
 
     private fun captureSnapshotOnMainThread(): ScreenSnapshot? {
-        if (Looper.myLooper() == Looper.getMainLooper()) return GenieAccessibilityService.current()?.observeScreen()
+        if (Looper.myLooper() == Looper.getMainLooper()) return GenieAccessibilityService.current()?.observeForReasoning()
         val latch = CountDownLatch(1)
         var snapshot: ScreenSnapshot? = null
         handler.post {
