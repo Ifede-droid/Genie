@@ -33,6 +33,7 @@ import com.ifede.genie.core.ScreenSnapshot
 import com.ifede.genie.core.GenieAction
 import com.ifede.genie.core.ActionResult
 import com.ifede.genie.core.ActionResultCode
+import com.ifede.genie.core.GenieActionType
 import com.ifede.genie.speech.VoiceSessionController
 import com.ifede.genie.speech.ScreenSnapshotProvider
 import java.util.concurrent.CountDownLatch
@@ -310,7 +311,7 @@ class OverlayService : Service() {
     }
 
     private fun captureSnapshotOnMainThread(): ScreenSnapshot? {
-        if (Looper.myLooper() == Looper.getMainLooper()) return GenieAccessibilityService.current()?.observeForReasoning()
+        if (Looper.myLooper() == Looper.getMainLooper()) return GenieAccessibilityService.current()?.observeScreen()
         val latch = CountDownLatch(1)
         var snapshot: ScreenSnapshot? = null
         handler.post {
