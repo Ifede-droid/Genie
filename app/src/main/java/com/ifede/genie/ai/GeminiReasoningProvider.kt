@@ -20,15 +20,16 @@ class GeminiReasoningProvider : ReasoningProvider {
             focusedPackage.contains("permissioncontroller", ignoreCase = true) ||
             focusedPackage.startsWith("com.android.inputmethod") ||
             focusedPackage.startsWith("com.google.android.inputmethod")) {
-            throw ProviderException("Genie will not send System UI or keyboard content to Gemini.")
+            throw ScreenPrivacyException("This screen belongs to Android system controls or the keyboard. Genie is still listening, but did not send it.")
         }
         if (focusedPackage.isSensitiveAppPackage()) {
-            throw ProviderException("Genie will not send financial, messaging or email app content to Gemini.")
+            throw ScreenPrivacyException("Genie does not send financial, messaging or email app content. It is still listening.")
         }
-        val visibleElements = request.snapshot.focusedAppElements()
-        if (visibleElements.containsSensitiveField()) {
-            throw ProviderException("Genie will not send screens containing authentication or payment details to Gemini.")
+        val rawFocusedElements = request.snapshot.focusedAppElements(includePasswordMasks = true)
+        if (rawFocusedElements.containsSensitiveField()) {
+            throw ScreenPrivacyException("This screen contains a password, code, card/account number or balance. Genie did not send it and is still listening.")
         }
+        val visibleElements = rawFocusedElements.filter { it.label != "••••••" }
         val allowedTargets = visibleElements.associateBy { it.id }
         val body = buildRequest(request, visibleElements)
         val connection = (URL(ENDPOINT).openConnection() as HttpURLConnection).apply {
@@ -46,7 +47,7 @@ class GeminiReasoningProvider : ReasoningProvider {
             cancellation.throwIfCancelled()
             val code = connection.responseCode
             if (code == 429) throw RateLimitException()
-            if (code == 401 || code == 403) throw ProviderException("Gemini rejected the API key. Check the saved key.")
+            if (code == 401 || code == 403) throw InvalidApiKeyException()
             if (code !in 200..299) {
                 throw ProviderException(
                     if (code >= 500) "Gemini is temporarily unavailable. The session has stopped."
@@ -130,17 +131,17 @@ class GeminiReasoningProvider : ReasoningProvider {
         JSONObject().put("role", role).put("parts", JSONArray().put(JSONObject().put("text", text)))
 
     private fun responseSchema(): JSONObject {
-        val string = JSONObject().put("type", "STRING")
-        val nullableString = JSONObject().put("type", "STRING").put("nullable", true)
-        val nullableInteger = JSONObject().put("type", "INTEGER").put("nullable", true)
+        val string = JSONObject().put("type", "string")
+        val nullableString = JSONObject().put("type", JSONArray().put("string").put("null"))
+        val nullableInteger = JSONObject().put("type", JSONArray().put("integer").put("null"))
         val actionTypeNames = JSONArray()
         GenieActionType.values().forEach { actionTypeNames.put(it.name) }
         val actionProperties = JSONObject()
-            .put("type", JSONObject().put("type", "STRING").put("enum", actionTypeNames))
+            .put("type", JSONObject().put("type", "string").put("enum", actionTypeNames))
             .put("targetId", nullableInteger)
             .put("text", nullableString)
         val actionSchema = JSONObject()
-            .put("type", "OBJECT")
+            .put("type", "object")
             .put("nullable", true)
             .put("properties", actionProperties)
             .put("required", JSONArray().put("type").put("targetId").put("text"))
@@ -156,7 +157,6 @@ class GeminiReasoningProvider : ReasoningProvider {
                     .put("action", actionSchema)
             )
             .put("required", JSONArray().put("heard").put("kind").put("say").put("action"))
-            .put("propertyOrdering", JSONArray().put("heard").put("kind").put("say").put("action"))
     }
 
     private fun validateReply(json: JSONObject, allowedTargets: Map<Int, ScreenElement>): ReasoningReply {
@@ -248,4 +248,8 @@ class GeminiReasoningProvider : ReasoningProvider {
 }
 
 class RateLimitException : Exception("Gemini rate limit reached.")
-class ProviderException(message: String) : Exception(message)
+open class ProviderException(message: String) : Exception(message)
+
+
+class ScreenPrivacyException(message: String) : ProviderException(message)
+class InvalidApiKeyException : ProviderException("Gemini rejected the API key. Check the saved key.")
