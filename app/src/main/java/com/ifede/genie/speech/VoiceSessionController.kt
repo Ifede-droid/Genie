@@ -57,7 +57,8 @@ class VoiceSessionController(
         @Volatile var thinking: Boolean = false,
         @Volatile var lastSpeechAt: Long = System.currentTimeMillis(),
         @Volatile var recorder: AudioRecord? = null,
-        @Volatile var consecutiveFailures: Int = 0
+        @Volatile var consecutiveFailures: Int = 0,
+        @Volatile var speechWatchdog: Runnable? = null
     )
 
     private val appContext = context.applicationContext
@@ -78,6 +79,8 @@ class VoiceSessionController(
                     override fun onDone(utteranceId: String?) {
                         val session = currentSession
                         if (session != null && utteranceId == session.id && session.active.get()) {
+                            session.speechWatchdog?.let(mainHandler::removeCallbacks)
+                            session.speechWatchdog = null
                             session.speaking = false
                             notifyState(session, "Listening")
                         } else if (session == null && utteranceId == ERROR_UTTERANCE) {
@@ -88,6 +91,8 @@ class VoiceSessionController(
                     override fun onError(utteranceId: String?) {
                         val session = currentSession
                         if (session != null && utteranceId == session.id) {
+                            session.speechWatchdog?.let(mainHandler::removeCallbacks)
+                            session.speechWatchdog = null
                             session.speaking = false
                             stopSession(session, "Speech output failed. Genie session stopped.")
                         }
@@ -368,8 +373,21 @@ class VoiceSessionController(
                 failSession(session, "Text-to-speech is not ready. Genie session stopped.")
                 return@post
             }
+            session.speechWatchdog?.let(mainHandler::removeCallbacks)
+            val watchdog = Runnable {
+                if (isCurrent(session) && session.speaking) {
+                    session.speaking = false
+                    session.speechWatchdog = null
+                    tts.stop()
+                    notifyState(session, "Listening")
+                }
+            }
+            session.speechWatchdog = watchdog
+            mainHandler.postDelayed(watchdog, SPEECH_WATCHDOG_MS)
             val result = tts.speak(message, TextToSpeech.QUEUE_FLUSH, null, session.id)
             if (result == TextToSpeech.ERROR) {
+                mainHandler.removeCallbacks(watchdog)
+                session.speechWatchdog = null
                 session.speaking = false
                 failSession(session, "Speech output failed. Genie session stopped.")
             }
@@ -418,6 +436,8 @@ class VoiceSessionController(
     private fun stopSession(session: Session, message: String?) {
         if (!session.active.getAndSet(false)) return
         session.cancellation.cancel()
+        session.speechWatchdog?.let(mainHandler::removeCallbacks)
+        session.speechWatchdog = null
         runCatching { session.recorder?.stop() }
         if (Looper.myLooper() == Looper.getMainLooper()) tts.stop()
         else mainHandler.post { tts.stop() }
@@ -562,6 +582,7 @@ class VoiceSessionController(
         private const val MAX_CONSECUTIVE_FAILURES = 3
         private const val CALLBACK_TIMEOUT_MS = 5_000L
         private const val VERIFICATION_WAIT_MS = 2_500L
+        private const val SPEECH_WATCHDOG_MS = 12_000L
         private const val ERROR_UTTERANCE = "genie-error"
     }
 }
