@@ -1,9 +1,5 @@
 package com.ifede.genie.core
 
-/**
- * Versioned local action contract. AI providers are not connected in this stage.
- * Targets are temporary IDs from the latest on-device screen observation.
- */
 enum class GenieActionType {
     CLICK,
     TYPE_TEXT,
@@ -28,6 +24,9 @@ data class GenieAction(
 
 enum class ActionResultCode {
     SUCCESS,
+    EXECUTED_PENDING_VERIFICATION,
+    VERIFIED,
+    VERIFICATION_UNCERTAIN,
     REJECTED_SCHEMA,
     REJECTED_TARGET,
     REJECTED_PACKAGE,
