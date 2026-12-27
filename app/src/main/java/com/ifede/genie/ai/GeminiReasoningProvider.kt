@@ -50,8 +50,9 @@ class GeminiReasoningProvider : ReasoningProvider {
             if (code == 401 || code == 403) throw InvalidApiKeyException()
             if (code !in 200..299) {
                 throw ProviderException(
-                    if (code >= 500) "Gemini is temporarily unavailable. The session has stopped."
-                    else "Gemini request failed (HTTP $code). The session has stopped."
+                    if (code >= 500) "Gemini is temporarily unavailable. Genie is still listening."
+                    else if (code == 400) "Gemini rejected the structured response request (HTTP 400). Check the response schema."
+                    else "Gemini request failed (HTTP $code)."
                 )
             }
             val response = connection.inputStream.bufferedReader().use { it.readText() }
@@ -141,17 +142,16 @@ class GeminiReasoningProvider : ReasoningProvider {
             .put("targetId", nullableInteger)
             .put("text", nullableString)
         val actionSchema = JSONObject()
-            .put("type", "object")
-            .put("nullable", true)
+            .put("type", JSONArray().put("object").put("null"))
             .put("properties", actionProperties)
             .put("required", JSONArray().put("type").put("targetId").put("text"))
         return JSONObject()
-            .put("type", "OBJECT")
+            .put("type", "object")
             .put(
                 "properties",
                 JSONObject()
                     .put("heard", string)
-                    .put("kind", JSONObject().put("type", "STRING").put("enum", JSONArray()
+                    .put("kind", JSONObject().put("type", "string").put("enum", JSONArray()
                         .put("reply").put("action").put("ask").put("done")))
                     .put("say", string)
                     .put("action", actionSchema)
@@ -162,7 +162,7 @@ class GeminiReasoningProvider : ReasoningProvider {
     private fun validateReply(json: JSONObject, allowedTargets: Map<Int, ScreenElement>): ReasoningReply {
         requireExactKeys(json, setOf("heard", "kind", "say", "action"))
         val heard = requiredString(json, "heard", 500)
-        if (heard.isBlank()) throw ProviderException("Gemini could not identify the spoken request.")
+        if (heard.isBlank() && json.optString("kind") != "ask") throw ProviderException("Gemini could not identify the spoken request.")
         val kind = requiredString(json, "kind", 16)
         if (kind !in setOf("reply", "action", "ask", "done")) {
             throw ProviderException("Gemini returned an unsupported response type. The session has stopped.")
