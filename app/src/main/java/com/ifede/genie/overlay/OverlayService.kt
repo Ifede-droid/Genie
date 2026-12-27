@@ -150,8 +150,12 @@ class OverlayService : Service() {
                 Toast.makeText(this, "Enable Genie screen observation first.", Toast.LENGTH_LONG).show()
             } else {
                 val snapshot = service.observeScreen()
-                val lines = snapshot.elements.joinToString("\n") { "[${it.id}] ${it.role}: ${it.label}" }
-                results.text = "App: ${snapshot.packageName ?: "unknown"}\n" +
+                val windows = snapshot.observedWindows.joinToString("\n")
+                val lines = snapshot.elements.joinToString("\n") {
+                    "[${it.id}] ${it.sourcePackage ?: "unknown"} • ${it.role}: ${it.label}"
+                }
+                results.text = "Focused app: ${snapshot.packageName ?: "unknown"}\n" +
+                    "Windows observed:\n${windows.ifBlank { "None" }}\n\n" +
                     lines.ifBlank { "No readable elements found." }
                 resultsScroll.visibility = View.VISIBLE
                 // A new observation cancels any pending approval.
