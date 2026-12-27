@@ -26,7 +26,15 @@ class GenieAccessibilityService : AccessibilityService() {
     private var lastSnapshot: ScreenSnapshot? = null
     private val targets = mutableMapOf<Int, AccessibilityNodeInfo>()
     private var automationEnabled = true
-    private var pendingConfirmation: GenieAction? = null
+    private data class PendingConfirmation(
+        val action: GenieAction,
+        val packageName: String?,
+        val role: String,
+        val label: String,
+        val text: String?,
+        val createdAt: Long = System.currentTimeMillis()
+    )
+    private var pendingConfirmation: PendingConfirmation? = null
     @Volatile var lastVerification: ActionResult? = null
         private set
 
@@ -34,7 +42,12 @@ class GenieAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val eventPackage = event?.packageName?.toString() ?: return
-        if (eventPackage != packageName && currentPackage != null) invalidateObservation()
+        // Keep a pending approval intact while unrelated windows/apps generate events.
+        // Approval performs a fresh observation and validates the original app/target.
+        if (pendingConfirmation != null) return
+        if (eventPackage != packageName && currentPackage != null && eventPackage != currentPackage) {
+            invalidateObservation()
+        }
     }
 
     private fun invalidateObservation() {
@@ -44,7 +57,7 @@ class GenieAccessibilityService : AccessibilityService() {
         clearTargets()
     }
 
-    override fun onInterrupt() { pendingConfirmation = null }
+    override fun onInterrupt() { cancelPendingConfirmation() }
 
     override fun onDestroy() {
         stopAutomation()
@@ -77,7 +90,6 @@ class GenieAccessibilityService : AccessibilityService() {
     }
 
     fun observeScreen(): ScreenSnapshot {
-        pendingConfirmation = null
         clearTargets()
         val roots = findTargetRoots()
         val primary = roots.firstOrNull {
@@ -137,6 +149,7 @@ class GenieAccessibilityService : AccessibilityService() {
         val label = when {
             node.isPassword -> "••••••"
             raw.isNotBlank() -> raw.take(180)
+            node.isClickable -> descendantLabel(node, 180)
             else -> ""
         }
         if (label.isNotBlank() || node.isClickable || node.isEditable || node.isScrollable) {
@@ -160,6 +173,49 @@ class GenieAccessibilityService : AccessibilityService() {
         }
     }
 
+    /** Text from non-clickable, non-password descendants gives compound clickable rows a usable name. */
+    private fun descendantLabel(parent: AccessibilityNodeInfo, maxLength: Int): String {
+        val parts = mutableListOf<String>()
+        fun visit(node: AccessibilityNodeInfo, depth: Int) {
+            if (depth > 8 || parts.sumOf { it.length } >= maxLength || node.isPassword) return
+            val own = node.text?.toString()?.trim().orEmpty()
+                .ifBlank { node.contentDescription?.toString()?.trim().orEmpty() }
+            if (!node.isClickable && own.isNotBlank() && own != "••••••") {
+                parts += own
+            } else {
+                for (index in 0 until node.childCount) {
+                    val child = node.getChild(index) ?: continue
+                    visit(child, depth + 1)
+                    child.recycle()
+                    if (parts.sumOf { it.length } >= maxLength) break
+                }
+            }
+        }
+        for (index in 0 until parent.childCount) {
+            val child = parent.getChild(index) ?: continue
+            visit(child, 1)
+            child.recycle()
+            if (parts.sumOf { it.length } >= maxLength) break
+        }
+        return parts.joinToString(" • ").take(maxLength)
+    }
+
+    private fun nodeLabel(node: AccessibilityNodeInfo?): String {
+        if (node == null) return ""
+        if (node.isPassword) return "••••••"
+        val own = node.text?.toString()?.takeIf(String::isNotBlank)
+            ?: node.contentDescription?.toString()?.takeIf(String::isNotBlank)
+        return (own ?: if (node.isClickable) descendantLabel(node, 180) else "").orEmpty().take(180)
+    }
+
+    private fun roleFor(node: AccessibilityNodeInfo): String = when {
+        node.isEditable -> "input"
+        node.isCheckable -> "checkable"
+        node.isScrollable -> "scrollable"
+        node.isClickable -> "button"
+        else -> "text"
+    }
+
     fun execute(action: GenieAction): ActionResult = executeInternal(action, false)
 
     private fun executeInternal(action: GenieAction, approved: Boolean): ActionResult {
@@ -174,10 +230,16 @@ class GenieAccessibilityService : AccessibilityService() {
             return ActionResult(ActionResultCode.REJECTED_TARGET, "That target is no longer available.")
         if (action.type == GenieActionType.TYPE_TEXT && node?.isPassword == true)
             return ActionResult(ActionResultCode.REJECTED_INPUT, "Genie will not enter text into password fields.")
-        val label = node?.let { it.text?.toString() ?: it.contentDescription?.toString() }
+        val label = nodeLabel(node)
         if (ActionPolicy.requiresConfirmation(action, label) && !approved) {
-            pendingConfirmation = action
-            return ActionResult(ActionResultCode.CONFIRMATION_REQUIRED, "This action needs your approval in the floating controls.")
+            pendingConfirmation = PendingConfirmation(
+                action = action,
+                packageName = currentPackage,
+                role = node?.let(::roleFor).orEmpty(),
+                label = label,
+                text = action.text
+            )
+            return ActionResult(ActionResultCode.CONFIRMATION_REQUIRED, "This action needs your on-screen approval.")
         }
         val before = lastSnapshot
         if (!perform(action, node)) return ActionResult(ActionResultCode.EXECUTION_FAILED, "Android did not accept the action.")
@@ -219,24 +281,67 @@ class GenieAccessibilityService : AccessibilityService() {
     }
 
     fun pendingActionSummary(): String {
-        val action = pendingConfirmation ?: return "No action is waiting for approval."
-        val label = action.targetId?.let { targets[it] }?.let {
-            it.text?.toString()?.takeIf(String::isNotBlank)
-                ?: it.contentDescription?.toString()?.takeIf(String::isNotBlank)
-        }.orEmpty()
-        return "App: ${currentPackage ?: "unknown"}\nAction: ${action.type.name}\nTarget: ${label.ifBlank { "Unlabelled control" }}"
+        val pending = pendingConfirmation ?: return "No action is waiting for approval."
+        if (System.currentTimeMillis() - pending.createdAt > APPROVAL_TIMEOUT_MS) {
+            pendingConfirmation = null
+            return "Approval expired. Genie did not act."
+        }
+        return buildString {
+            append("App: ").append(pending.packageName ?: "unknown")
+            append("\nAction: ").append(pending.action.type.name.replace('_', ' '))
+            append("\nTarget: ").append(pending.label.ifBlank { "Unlabelled control" })
+            if (!pending.text.isNullOrBlank()) append("\nText to enter: ").append(pending.text)
+            append("\nExpires in: ").append(((APPROVAL_TIMEOUT_MS - (System.currentTimeMillis() - pending.createdAt)) / 1000L).coerceAtLeast(0)).append("s")
+        }
+    }
+
+    fun cancelPendingConfirmation() {
+        pendingConfirmation = null
     }
 
     fun approvePendingAction(): ActionResult {
-        val action = pendingConfirmation
+        val pending = pendingConfirmation
             ?: return ActionResult(ActionResultCode.REJECTED_INPUT, "There is no action waiting for approval.")
+        if (System.currentTimeMillis() - pending.createdAt > APPROVAL_TIMEOUT_MS) {
+            pendingConfirmation = null
+            return ActionResult(ActionResultCode.REJECTED_INPUT, "Approval expired. Genie did not act.")
+        }
+        val fresh = observeScreen()
+        if (fresh.packageName != pending.packageName) {
+            pendingConfirmation = null
+            return ActionResult(ActionResultCode.REJECTED_PACKAGE, "The original app is no longer active. Genie did not act.")
+        }
+        val updated = if (pending.action.type == GenieActionType.GLOBAL_BACK) {
+            pending.action.copy(observationId = fresh.observationId, expectedPackage = fresh.packageName)
+        } else {
+            val matches = fresh.elements.filter { element ->
+                element.sourcePackage == pending.packageName &&
+                    element.role == pending.role && element.label == pending.label &&
+                    when (pending.action.type) {
+                        GenieActionType.CLICK -> element.clickable
+                        GenieActionType.TYPE_TEXT -> element.editable
+                        GenieActionType.SCROLL_FORWARD, GenieActionType.SCROLL_BACKWARD -> element.scrollable
+                        GenieActionType.GLOBAL_BACK -> false
+                    }
+            }
+            if (matches.size != 1) {
+                pendingConfirmation = null
+                return ActionResult(ActionResultCode.REJECTED_TARGET,
+                    "The approved target is no longer unique. Genie did not act.")
+            }
+            pending.action.copy(
+                targetId = matches.single().id,
+                observationId = fresh.observationId,
+                expectedPackage = fresh.packageName
+            )
+        }
         pendingConfirmation = null
-        return executeInternal(action, true)
+        return executeInternal(updated, true)
     }
 
     fun stopAutomation() {
         automationEnabled = false
-        pendingConfirmation = null
+        cancelPendingConfirmation()
         handler.removeCallbacksAndMessages(null)
         clearTargets()
     }
@@ -248,6 +353,7 @@ class GenieAccessibilityService : AccessibilityService() {
 
     companion object {
         private const val VERIFICATION_DELAY_MS = 650L
+        private const val APPROVAL_TIMEOUT_MS = 30_000L
         @Volatile private var instance: GenieAccessibilityService? = null
         fun current(): GenieAccessibilityService? = instance
         fun approveFromOverlay(): ActionResult = instance?.approvePendingAction()
