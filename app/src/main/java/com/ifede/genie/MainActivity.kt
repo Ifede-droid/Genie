@@ -17,6 +17,7 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.ScrollView
 import android.widget.Toast
 import com.ifede.genie.accessibility.GenieAccessibilityService
 import com.ifede.genie.overlay.OverlayService
@@ -68,7 +69,7 @@ class MainActivity : Activity() {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             singleLine = true
             textSize = 14f
-            importantForAutofill = ViewGroup.IMPORTANT_FOR_AUTOFILL_NO
+            importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_NO
         }
         root.addView(apiKeyInput, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
@@ -109,7 +110,8 @@ class MainActivity : Activity() {
             setPadding(0, dp(22), 0, 0)
         }
         root.addView(note)
-        setContentView(root)
+        val scroll = ScrollView(this).apply { isFillViewport = true; addView(root) }
+        setContentView(scroll)
     }
 
     override fun onResume() {
