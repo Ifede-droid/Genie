@@ -123,7 +123,7 @@ Fallback must not blindly repeat an action. Re-observe the device state before a
 The initial distribution assumption is direct APK installation, not Google Play. Accessibility API use and Play policy eligibility must be reviewed against current policy before any Play distribution decision. Do not assume every general-purpose automation use is permitted.
 
 
-## 12. Gemini voice — Stage A proposal mode
+## 12. Gemini voice — hybrid guarded execution
 
 Stage A adds a provider-neutral `ReasoningProvider` contract and a Gemini GenerateContent adapter. The model identifier is kept in one setting (`GeminiReasoningProvider.MODEL`). Requests contain:
 - A short 16 kHz mono PCM16 WAV clip as `inlineData` with MIME type `audio/wav`.
@@ -135,16 +135,17 @@ Before serialization, the app excludes System UI, keyboard windows, notification
 
 The GenerateContent request uses `generationConfig.responseFormat.text.mimeType = APPLICATION_JSON` and a typed schema. The API key is sent only in the `x-goog-api-key` header. The model identifier and endpoint are defined in one provider setting.
 
-Stage A is strictly proposal-only:
+The hybrid voice path combines Stage A reasoning with a limited first slice of Stage B:
 1. Capture a non-silent voice clip.
 2. Ask the provider for `heard`, `kind`, `say` and one optional proposed action.
 3. Validate the complete response, supported action type, current target ID and target capability.
-4. Display and speak the proposal.
-5. Never call `execute()` from the Gemini provider or voice session.
+4. Pass the action to the existing `GenieAccessibilityService.execute()` and `ActionPolicy`; Gemini never calls Android APIs directly.
+5. Require on-screen approval for high-impact or unlabeled clicks and sensitive or unlabeled text-entry targets. Voice alone cannot approve them.
+6. Execute at most one action per spoken turn. The user can issue another command after Genie re-observes the result; automatic multi-step chaining is deferred until the one-action path is device-tested.
 
 Voice sessions have unique IDs and cancellable HTTP requests. Tapping the character again stops capture, TTS and pending network work. Audio capture is paused while Android TextToSpeech is speaking. The foreground service is started from the visible MainActivity only after microphone permission has been granted, then remains non-sticky.
 
-Stage B is not part of this implementation. Sequential action execution, re-observation, action caps and per-action approval remain future work.
+Automatic multi-step chaining is not part of this first hybrid pass. The existing executor performs the single validated action, waits for its verification callback, and the next voice turn starts with a fresh observation.
 
 Official references checked for this implementation:
 - [Gemini GenerateContent API reference](https://ai.google.dev/api/generate-content)
