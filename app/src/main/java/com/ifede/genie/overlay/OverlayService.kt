@@ -177,7 +177,7 @@ class OverlayService : Service() {
                 MotionEvent.ACTION_UP -> {
                     view.setTraversal(false, 0)
                     handler.removeCallbacks(longPressRunnable)
-                    val moved = touchMoved || abs(event.rawX - touchX) > dp(8) || abs(event.rawY - touchY) > dp(8)
+                    val moved = touchMoved || abs(event.rawX - touchX) > dp(8).toFloat() || abs(event.rawY - touchY) > dp(8).toFloat()
                     if (!moved && !longPressTriggered) view.performClick()
                     else lastManualMoveAt = System.currentTimeMillis()
                     true
@@ -185,7 +185,7 @@ class OverlayService : Service() {
                 MotionEvent.ACTION_MOVE -> {
                     val dx = event.rawX - touchX
                     val dy = event.rawY - touchY
-                    if (abs(dx) > dp(8) || abs(dy) > dp(8)) {
+                    if (abs(dx) > dp(8).toFloat() || abs(dy) > dp(8).toFloat()) {
                         touchMoved = true
                         handler.removeCallbacks(longPressRunnable)
                         view.setTraversal(true, if (dx < 0) -1 else 1)
