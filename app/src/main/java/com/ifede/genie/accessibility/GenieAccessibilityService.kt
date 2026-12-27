@@ -5,6 +5,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityWindowInfo
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Toast
 import com.ifede.genie.core.ActionPolicy
@@ -62,11 +63,26 @@ class GenieAccessibilityService : AccessibilityService() {
         super.onDestroy()
     }
 
+    private fun findTargetRoot(): AccessibilityNodeInfo? {
+        val appWindows = windows
+            .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+            .sortedWith(
+                compareByDescending<AccessibilityWindowInfo> { it.isFocused }
+                    .thenByDescending { it.layer }
+            )
+        for (window in appWindows) {
+            val targetRoot = window.root ?: continue
+            if (targetRoot.packageName?.toString() != packageName) return targetRoot
+            targetRoot.recycle()
+        }
+        return null
+    }
+
     fun observeScreen(): ScreenSnapshot {
         // A fresh observation replaces all old targets and cancels any approval tied to them.
         pendingConfirmation = null
         clearTargets()
-        val root = rootInActiveWindow
+        val root = findTargetRoot()
         val packageName = root?.packageName?.toString()
         currentPackage = packageName
         currentObservationId = ids.incrementAndGet()
