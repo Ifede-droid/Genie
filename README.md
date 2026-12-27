@@ -17,11 +17,13 @@ The repository now contains an initial Android app project:
 
 - Kotlin Android app, minimum Android 8.0 (API 26), compile/target SDK 35.
 - Main setup screen for overlay permission and Accessibility settings.
-- Movable floating Genie bubble with a compact control panel and Stop control.
+- Movable animated vector Genie character with a compact control panel and Stop control.
 - Foreground service for the visible overlay.
 - Accessibility-based on-device screen observation with temporary numbered element IDs.
 - Versioned action contract for click, text entry, scroll and Back.
 - Local validation, stale-observation invalidation, approval gates for risky/unlabelled clicks, and delayed post-action verification.
+- Initial JUnit tests for action schema validation and confirmation policy.
+- GitHub Actions workflow configured for unit tests and debug compilation; execution status still needs confirmation.
 - Password fields are masked in observations.
 - No AI provider, network permission, screenshot capture, saved routines or APK build is included yet.
 
