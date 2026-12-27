@@ -53,7 +53,7 @@ class RequestCancellation {
     }
 }
 
-internal fun ScreenSnapshot.focusedAppElements(): List<ScreenElement> {
+internal fun ScreenSnapshot.focusedAppElements(includePasswordMasks: Boolean = false): List<ScreenElement> {
     val focusedPackage = packageName ?: return emptyList()
     if (focusedPackage.contains("systemui", ignoreCase = true) ||
         focusedPackage.contains("permissioncontroller", ignoreCase = true) ||
@@ -67,7 +67,7 @@ internal fun ScreenSnapshot.focusedAppElements(): List<ScreenElement> {
     return elements.filter { element ->
         element.sourcePackage == focusedPackage &&
             element.sourceWindowId != null && element.sourceWindowId in focusedWindows &&
-            element.label != "••••••" &&
+            (includePasswordMasks || element.label != "••••••") &&
             (element.label.isNotBlank() || element.clickable || element.editable || element.scrollable)
     }
 }
@@ -91,14 +91,25 @@ internal fun String.isSensitiveAppPackage(): Boolean {
 }
 
 internal fun List<ScreenElement>.containsSensitiveField(): Boolean {
-    val markers = listOf(
-        "password", "passcode", "pin code", "one-time code", "one time code",
-        "verification code", "authentication code", "security code", "otp",
-        "cvv", "cvc", "card number", "account number", "routing number",
-        "bank account", "wallet balance"
+    val secretInputMarkers = listOf(
+        "password", "passcode", "pin", "one-time code", "one time code",
+        "verification code", "authentication code", "security code", "otp"
+    )
+    val sensitiveDisplayMarkers = listOf(
+        "verification code", "authentication code", "security code", "one-time code",
+        "one time code", "otp", "cvv", "cvc", "card number", "account number",
+        "routing number", "bank account", "balance"
     )
     return any { element ->
         val label = element.label.lowercase()
-        markers.any { marker -> label.contains(marker) }
+        val isSecretInput = (element.editable || element.role == "input") &&
+            (label == "••••••" || secretInputMarkers.any(label::contains))
+        val showsSensitiveValue = sensitiveDisplayMarkers.any(label::contains) &&
+            Regex("""\\d{3,}""").containsMatchIn(label)
+        isSecretInput || showsSensitiveValue
     }
 }
+
+
+class ScreenPrivacyException(message: String) : ProviderException(message)
+class InvalidApiKeyException : ProviderException("Gemini rejected the API key. Check the saved key.")
