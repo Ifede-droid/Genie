@@ -128,6 +128,13 @@ class OverlayService : Service() {
             setPadding(0, dp(6), 0, dp(8))
         }
         layout.addView(hint)
+        val pendingDetails = TextView(this).apply {
+            text = GenieAccessibilityService.pendingSummary()
+            textSize = 11f
+            setTextColor(Color.WHITE)
+            setPadding(0, dp(4), 0, dp(8))
+        }
+        layout.addView(pendingDetails)
         layout.addView(makeButton("Approve pending action") {
             val result = GenieAccessibilityService.approveFromOverlay()
             Toast.makeText(this, result.message, Toast.LENGTH_SHORT).show()
