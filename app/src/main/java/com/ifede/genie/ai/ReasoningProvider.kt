@@ -96,17 +96,17 @@ internal fun List<ScreenElement>.containsSensitiveField(): Boolean {
         "verification code", "authentication code", "security code", "otp"
     )
     val sensitiveDisplayMarkers = listOf(
-        "verification code", "authentication code", "security code", "one-time code",
-        "one time code", "otp", "cvv", "cvc", "card number", "account number",
+        "code", "cvv", "cvc", "card number", "account number",
         "routing number", "bank account", "balance"
     )
-    return any { element ->
+    val screenText = joinToString(" ") { it.label.lowercase() }
+    val hasSensitiveDisplayLabel = sensitiveDisplayMarkers.any(screenText::contains)
+    val hasNumericValue = Regex("""\d{3,}""").containsMatchIn(screenText)
+    val hasSecretInput = any { element ->
         val label = element.label.lowercase()
-        val isSecretInput = (element.editable || element.role == "input") &&
+        (element.editable || element.role == "input") &&
             (label == "••••••" || secretInputMarkers.any(label::contains))
-        val showsSensitiveValue = sensitiveDisplayMarkers.any(label::contains) &&
-            Regex("""\d{3,}""").containsMatchIn(label)
-        isSecretInput || showsSensitiveValue
     }
+    return hasSecretInput || (hasSensitiveDisplayLabel && hasNumericValue)
 }
 
