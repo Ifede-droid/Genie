@@ -195,7 +195,7 @@ class VoiceSessionController(
             val silenceLimit = sampleRate.toLong()
             val clipLimit = sampleRate.toLong() * MAX_CLIP_SECONDS
             val minimumSpeechSamples = sampleRate.toLong() * MIN_SPEECH_MS / 1000L
-            val preRollBytes = sampleRate * PRE_ROLL_MS / 1000 * 2
+            val preRollBytes = (sampleRate.toLong() * PRE_ROLL_MS / 1000L * 2L).toInt()
 
             while (session.active.get() && currentSession?.id == session.id) {
                 if (session.speaking || session.thinking) {
