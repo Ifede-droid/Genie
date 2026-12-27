@@ -220,17 +220,17 @@ class OverlayService : Service() {
             addView(results)
         }
         root.addView(resultsScroll, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, dp(168)
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(132)
         ))
 
         val copyRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         copyRow.addView(makeButton("Copy all") {
             copyText(results.text.toString(), "Observation copied")
         }, LinearLayout.LayoutParams(0, dp(42), 1f))
-        copyRow.addView(makeButton("Copy focused app") {
+        copyRow.addView(makeButton("Copy window") {
             val snap = lastDisplayedSnapshot
             val text = snap?.let { snapshot ->
-                snapshot.elements.filter { it.sourcePackage == snapshot.packageName }
+                snapshot.elements.filter { it.sourceWindowId == snapshot.observedWindows.firstOrNull { w -> w.packageName == snapshot.packageName }?.windowId }
                     .joinToString("\n") { "[" + it.id + "] " + it.role + ": " + it.label }
             }.orEmpty()
             if (text.isBlank()) Toast.makeText(this, "No focused-app elements to copy.", Toast.LENGTH_SHORT).show()
