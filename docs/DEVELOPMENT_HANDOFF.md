@@ -23,27 +23,30 @@ The shorthand is for communication and documentation only; it does not create an
 - Treat the repository source as the authority for what is actually implemented.
 - Keep **user-confirmed decisions**, **ideas discussed**, **implemented work** and **open questions** separate.
 - Do not infer missing product behavior, technical choices or permissions. Ask when a decision materially affects implementation.
-- Update this note when a meaningful development decision is made in conversation. Remove or supersede stale notes rather than letting contradictions accumulate.
+- Update this note when a meaningful development decision is made. Remove or supersede stale notes rather than letting contradictions accumulate.
 
 ## CGPT/C development updates
 
-### 2026-12-27 — Floating character movement
+### 2026-12-27 — Floating character movement across apps
 
-**Type:** Feasibility question and design discussion; not a complete implementation approval.
+**Type:** User-confirmed Stage 1 product requirement.
 
-**User's product direction:** Genie is intended to feel like a personal Android assistant represented by a floating character. The user asked whether the character could move around the screen, rather than remain in one fixed position.
+The user approved the proposed Stage 1 movement scope and explicitly added that Genie must remain movable and able to move itself **outside the Genie app and while other apps are open**.
 
-**Technical feasibility:** Yes. Android's overlay window can be repositioned through `WindowManager`; smooth movement can be implemented by updating its layout position over time.
+**Required behavior:**
+- The floating character must remain available over other apps while Genie’s overlay service is active and the user has granted Android's required overlay permission.
+- The user can manually drag it around the usable screen, including while another app is in the foreground.
+- Genie can reposition itself smoothly without requiring the Genie app to be open.
+- Keep it within usable screen bounds and avoid covering important content where the system can reasonably detect it.
+- Contextual task positioning and resting near an edge while idle are included in the approved movement direction.
+- Manual user movement takes priority over automatic positioning.
+- Preserve a clear Stop/control path.
 
-**Behaviors discussed as possible design directions (not all approved as final requirements):**
-- Allow the user to drag the character around the usable screen.
-- Let Genie reposition itself when useful, while avoiding important screen content.
-- Consider moving near a relevant area during a task and resting near an edge when idle.
-- Keep the character within usable screen bounds and avoid obstructing controls, text or the keyboard.
+**Platform constraints:** This depends on Android overlay permission and a correctly running service. Android may restrict or stop background services under some conditions; do not promise uninterrupted operation under every OS, battery-management or manufacturer policy. Handle permission denial, service loss, app switching, screen rotation, keyboard visibility and lifecycle interruptions gracefully. The overlay must not attempt to bypass Android security or other apps' protections.
 
-**Implementation status:** These intelligent movement behaviors are not yet implemented or device-tested. The current repository has a draggable overlay; inspect the current overlay source before making changes. Do not describe contextual positioning, automatic avoidance or remembered positioning as existing functionality.
+**Implementation status:** Not implemented yet. Current source provides a draggable overlay; inspect current code before changes. Cross-app availability and automatic movement must be verified on a physical Android device. A successful CI compile is not device validation.
 
-**Open work:** Refine the movement behavior into a small, testable Stage 1 scope before implementing it. Preserve manual user control and the existing Stop mechanism. Test overlay bounds, keyboard interaction, app switching, lifecycle interruptions and low-memory behavior.
+**Next work:** Implement and test the movement controller as part of Stage 1. Do not generate an APK/release without the user's explicit approval.
 
 ## Existing project baseline
 
