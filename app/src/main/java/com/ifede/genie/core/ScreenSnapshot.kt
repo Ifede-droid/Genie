@@ -6,12 +6,14 @@ data class ScreenElement(
     val label: String,
     val clickable: Boolean,
     val editable: Boolean,
-    val scrollable: Boolean
+    val scrollable: Boolean,
+    val sourcePackage: String? = null
 )
 
 data class ScreenSnapshot(
     val observationId: Long,
     val packageName: String?,
     val observedAtMillis: Long,
-    val elements: List<ScreenElement>
+    val elements: List<ScreenElement>,
+    val observedWindows: List<String> = emptyList()
 )
