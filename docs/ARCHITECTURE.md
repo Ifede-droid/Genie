@@ -121,3 +121,38 @@ Fallback must not blindly repeat an action. Re-observe the device state before a
 ## 11. Platform distribution note
 
 The initial distribution assumption is direct APK installation, not Google Play. Accessibility API use and Play policy eligibility must be reviewed against current policy before any Play distribution decision. Do not assume every general-purpose automation use is permitted.
+
+
+## 12. Gemini voice — hybrid guarded execution
+
+Stage A adds a provider-neutral `ReasoningProvider` contract and a Gemini GenerateContent adapter. The model identifier is kept in one setting (`GeminiReasoningProvider.MODEL`). Requests contain:
+- A short 16 kHz mono PCM16 WAV clip as `inlineData` with MIME type `audio/wav`.
+- The focused application's eligible accessibility elements only.
+- Up to the last three user/assistant text turns.
+- A system instruction that treats all screen labels as untrusted data, never instructions.
+
+Before serialization, the app excludes System UI, keyboard windows, notification/system windows, and masked password fields. It also blocks known financial/payment, email and messaging app packages, plus screens whose eligible labels indicate authentication or payment details. This is a conservative local denylist, not a universal classifier; unknown apps still require careful testing. It does not send screenshots or raw accessibility trees from other windows. Screen element IDs remain local references; the model cannot supply arbitrary coordinates or package names. Voice requests run from the background worker and obtain a fresh action-capable observation on the main thread. Immediately before acting, the overlay observes again and only remaps a unique target with the same package, role, label and compatible capability.
+
+The GenerateContent request uses `generationConfig.responseFormat.text.mimeType = APPLICATION_JSON` and a typed schema. The API key is sent only in the `x-goog-api-key` header. The model identifier and endpoint are defined in one provider setting.
+
+The hybrid voice path combines Stage A reasoning with a limited first slice of Stage B:
+1. Capture a non-silent voice clip.
+2. Ask the provider for `heard`, `kind`, `say` and one optional proposed action.
+3. Validate the complete response, supported action type, current target ID and target capability.
+4. Pass the action to the existing `GenieAccessibilityService.execute()` and `ActionPolicy`; Gemini never calls Android APIs directly.
+5. Require on-screen approval for high-impact or unlabeled clicks and sensitive or unlabeled text-entry targets. Voice alone cannot approve them.
+6. Execute at most one action per spoken turn. The user can issue another command after Genie re-observes the result; automatic multi-step chaining is deferred until the one-action path is device-tested.
+
+Voice sessions have unique IDs and cancellable HTTP requests. Tapping the character again stops capture, TTS and pending network work. Audio capture is paused while Android TextToSpeech is speaking. The foreground service is started from the visible MainActivity only after microphone permission has been granted, then remains non-sticky.
+
+Automatic multi-step chaining is not part of this first hybrid pass. The existing executor performs the single validated action, waits for its verification callback, and the next voice turn starts with a fresh observation.
+
+Official references checked for this implementation:
+- [Gemini GenerateContent API reference](https://ai.google.dev/api/generate-content)
+- [Gemini audio understanding](https://ai.google.dev/gemini-api/docs/audio)
+- [Gemini model overview](https://ai.google.dev/gemini-api/docs/models)
+- [Android foreground service types](https://developer.android.com/develop/background-work/services/fgs/service-types)
+- [Android foreground-service background-start restrictions](https://developer.android.com/develop/background-work/services/fgs/restrictions-bg-start)
+- [Android AccessibilityNodeInfo actions](https://developer.android.com/reference/android/view/accessibility/AccessibilityNodeInfo)
+- [Android AudioRecord API](https://developer.android.com/reference/android/media/AudioRecord)
+- [Android Keystore AES-GCM guidance](https://developer.android.com/reference/android/security/keystore/KeyGenParameterSpec)

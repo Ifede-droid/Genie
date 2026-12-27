@@ -1,0 +1,448 @@
+package com.ifede.genie.speech
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
+import android.os.Handler
+import android.os.Looper
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import com.ifede.genie.ai.ConversationTurn
+import com.ifede.genie.ai.GeminiReasoningProvider
+import com.ifede.genie.ai.ProviderException
+import com.ifede.genie.ai.RateLimitException
+import com.ifede.genie.ai.ReasoningProvider
+import com.ifede.genie.ai.ReasoningReply
+import com.ifede.genie.ai.ReasoningRequest
+import com.ifede.genie.ai.RequestCancellation
+import com.ifede.genie.core.ScreenSnapshot
+import com.ifede.genie.security.ApiKeyStore
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.util.UUID
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.max
+import kotlin.math.sqrt
+
+class VoiceSessionController(
+    context: Context,
+    private val listener: Listener,
+    private val provider: ReasoningProvider = GeminiReasoningProvider()
+) {
+    interface Listener {
+        fun onState(state: String)
+        fun onReply(reply: ReasoningReply, snapshot: ScreenSnapshot)
+        fun onError(message: String)
+    }
+
+    private data class Session(
+        val id: String,
+        val apiKey: String,
+        val cancellation: RequestCancellation = RequestCancellation(),
+        val active: AtomicBoolean = AtomicBoolean(true),
+        val history: MutableList<ConversationTurn> = mutableListOf(),
+        @Volatile var speaking: Boolean = false,
+        @Volatile var thinking: Boolean = false,
+        @Volatile var lastSpeechAt: Long = System.currentTimeMillis(),
+        @Volatile var recorder: AudioRecord? = null
+    )
+
+    private val appContext = context.applicationContext
+    private val keyStore = ApiKeyStore(appContext)
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val executor: ExecutorService = Executors.newCachedThreadPool()
+    private val ttsReady = AtomicBoolean(false)
+    private val ttsFailed = AtomicBoolean(false)
+    private val tts: TextToSpeech
+    @Volatile private var currentSession: Session? = null
+
+    init {
+        tts = TextToSpeech(appContext) { status ->
+            if (status == TextToSpeech.SUCCESS) {
+                tts.language = java.util.Locale.getDefault()
+                tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                    override fun onStart(utteranceId: String?) = Unit
+                    override fun onDone(utteranceId: String?) {
+                        val session = currentSession
+                        if (session != null && utteranceId == session.id && session.active.get()) {
+                            session.speaking = false
+                            notifyState(session, "Listening")
+                        } else if (session == null && utteranceId == ERROR_UTTERANCE) {
+                            notifyState(null, "Idle")
+                        }
+                    }
+                    @Deprecated("Deprecated in Java")
+                    override fun onError(utteranceId: String?) {
+                        val session = currentSession
+                        if (session != null && utteranceId == session.id) {
+                            session.speaking = false
+                            stopSession(session, "Speech output failed. Genie session stopped.")
+                        }
+                    }
+                    override fun onError(utteranceId: String?, errorCode: Int) {
+                        onError(utteranceId)
+                    }
+                })
+                ttsReady.set(true)
+            } else {
+                ttsFailed.set(true)
+            }
+        }
+    }
+
+    @Synchronized
+    fun toggle() {
+        val existing = currentSession
+        if (existing?.active?.get() == true) {
+            stopSession(existing, null)
+        } else {
+            startSession()
+        }
+    }
+
+    @Synchronized
+    fun stop() {
+        currentSession?.let { stopSession(it, null) }
+    }
+
+    fun isActive(): Boolean = currentSession?.active?.get() == true
+
+    private fun startSession() {
+        mainHandler.post { tts.stop() }
+        val apiKey = keyStore.read()
+        if (apiKey.isNullOrBlank()) {
+            announceError("No Gemini API key saved. Open Genie and save your Google AI Studio key.")
+            return
+        }
+        if (appContext.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            announceError("Microphone permission is missing. Open Genie and grant microphone access.")
+            return
+        }
+        if (ttsFailed.get()) {
+            announceError("Text-to-speech is unavailable on this device.")
+            return
+        }
+        val session = Session(UUID.randomUUID().toString(), apiKey)
+        currentSession = session
+        notifyState(session, "Listening")
+        executor.execute { captureLoop(session) }
+    }
+
+    private fun captureLoop(session: Session) {
+        var recorder: AudioRecord? = null
+        try {
+            val activeRecorder = createRecorder()
+            recorder = activeRecorder
+            session.recorder = activeRecorder
+            activeRecorder.startRecording()
+            val sampleRate = activeRecorder.sampleRate
+            val readBuffer = ShortArray(max(1024, sampleRate / 10))
+            var clip = ByteArrayOutputStream()
+            var clipStartedAt = 0L
+            var silenceSamples = 0L
+            var clipSamples = 0L
+            var speechStarted = false
+            val silenceLimit = sampleRate.toLong()
+            val clipLimit = sampleRate.toLong() * MAX_CLIP_SECONDS
+
+            while (session.active.get() && currentSession?.id == session.id) {
+                if (session.speaking || session.thinking) {
+                    if (activeRecorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) activeRecorder.stop()
+                    Thread.sleep(70L)
+                    continue
+                }
+                if (activeRecorder.recordingState != AudioRecord.RECORDSTATE_RECORDING) activeRecorder.startRecording()
+                if (System.currentTimeMillis() - session.lastSpeechAt >= SESSION_IDLE_MS && !speechStarted) {
+                    finishForIdle(session)
+                    break
+                }
+
+                val count = activeRecorder.read(readBuffer, 0, readBuffer.size, AudioRecord.READ_BLOCKING)
+                if (count <= 0) {
+                    if (count == AudioRecord.ERROR_DEAD_OBJECT) throw IOException("Microphone became unavailable.")
+                    continue
+                }
+                val rms = calculateRms(readBuffer, count)
+                val now = System.currentTimeMillis()
+                val isSpeech = rms >= SPEECH_RMS_THRESHOLD
+                if (isSpeech) {
+                    session.lastSpeechAt = now
+                    if (!speechStarted) {
+                        speechStarted = true
+                        clipStartedAt = now
+                        silenceSamples = 0L
+                    }
+                }
+
+                if (speechStarted) {
+                    writePcm(clip, readBuffer, count)
+                    clipSamples += count
+                    if (isSpeech) silenceSamples = 0L else silenceSamples += count
+                    val silenceEnded = silenceSamples >= silenceLimit
+                    val durationEnded = clipSamples >= clipLimit || now - clipStartedAt >= MAX_CLIP_SECONDS * 1000L
+                    if (silenceEnded || durationEnded) {
+                        val pcm = clip.toByteArray()
+                        if (pcm.isNotEmpty()) {
+                            session.thinking = true
+                            if (activeRecorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) activeRecorder.stop()
+                            notifyState(session, "Thinking")
+                            processClip(session, pcm, sampleRate)
+                        }
+                        clip = ByteArrayOutputStream()
+                        clipStartedAt = 0L
+                        silenceSamples = 0L
+                        clipSamples = 0L
+                        speechStarted = false
+                    }
+                }
+            }
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+        } catch (error: SecurityException) {
+            failSession(session, "Microphone access was blocked. Genie session stopped.")
+        } catch (error: Exception) {
+            if (session.active.get() && currentSession?.id == session.id) {
+                failSession(session, error.message?.takeIf { it.isNotBlank() }
+                    ?: "Microphone could not start. Genie session stopped.")
+            }
+        } finally {
+            runCatching { recorder?.stop() }
+            runCatching { recorder?.release() }
+            session.recorder = null
+        }
+    }
+
+    private fun processClip(session: Session, pcm: ByteArray, sourceRate: Int) {
+        try {
+            val wav = pcmToWav(resampleTo16k(pcm, sourceRate), TARGET_SAMPLE_RATE)
+            session.cancellation.throwIfCancelled()
+            val snapshot = ScreenSnapshotProvider.current()
+                ?: throw ProviderException("Genie could not read the focused app. Session stopped.")
+            val reply = provider.reason(
+                session.apiKey,
+                ReasoningRequest(wav, snapshot, session.history.toList()),
+                session.cancellation
+            )
+            if (!isCurrent(session)) return
+            session.history += ConversationTurn(reply.heard, reply.say)
+            while (session.history.size > MAX_HISTORY_TURNS) session.history.removeAt(0)
+            mainHandler.post {
+                if (isCurrent(session)) listener.onReply(reply, snapshot)
+            }
+            speakForSession(session, reply)
+        } catch (_: InterruptedException) {
+            // A tap cancels the session; stale results are intentionally discarded.
+        } catch (_: RateLimitException) {
+            failSession(session, "Gemini rate limit reached. Try again later.")
+        } catch (error: ProviderException) {
+            failSession(session, error.message ?: "Gemini request failed. Session stopped.")
+        } catch (error: IOException) {
+            failSession(session, "Internet unavailable or the Gemini request failed. Session stopped.")
+        } catch (error: Exception) {
+            failSession(session, "Genie could not complete the request. Session stopped.")
+        }
+    }
+
+    private fun speakForSession(session: Session, reply: ReasoningReply) {
+        session.speaking = true
+        session.thinking = false
+        notifyState(session, "Speaking")
+        mainHandler.post {
+            if (!isCurrent(session)) return@post
+            if (!ttsReady.get()) {
+                session.speaking = false
+                failSession(session, "Text-to-speech is not ready. Session stopped.")
+                return@post
+            }
+            val result = tts.speak(reply.say, TextToSpeech.QUEUE_FLUSH, null, session.id)
+            if (result == TextToSpeech.ERROR) {
+                session.speaking = false
+                failSession(session, "Speech output failed. Session stopped.")
+            }
+        }
+    }
+
+    private fun announceError(message: String) {
+        mainHandler.post {
+            listener.onState("Error")
+            listener.onError(message)
+            if (ttsReady.get()) {
+                tts.speak(message, TextToSpeech.QUEUE_FLUSH, null, ERROR_UTTERANCE)
+            } else {
+                listener.onState("Idle")
+            }
+        }
+    }
+
+    private fun failSession(session: Session, message: String) {
+        if (!isCurrent(session)) return
+        session.active.set(false)
+        session.cancellation.cancel()
+        runCatching { session.recorder?.stop() }
+        mainHandler.post {
+            if (currentSession?.id == session.id) {
+                currentSession = null
+                listener.onState("Error")
+                listener.onError(message)
+                if (ttsReady.get()) tts.speak(message, TextToSpeech.QUEUE_FLUSH, null, ERROR_UTTERANCE)
+                else listener.onState("Idle")
+            }
+        }
+    }
+
+    @Synchronized
+    private fun stopSession(session: Session, message: String?) {
+        if (!session.active.getAndSet(false)) return
+        session.cancellation.cancel()
+        runCatching { session.recorder?.stop() }
+        if (Looper.myLooper() == Looper.getMainLooper()) tts.stop()
+        else mainHandler.post { tts.stop() }
+        mainHandler.post {
+            if (currentSession?.id == session.id) {
+                currentSession = null
+                listener.onState("Idle")
+                if (message != null) listener.onError(message)
+            }
+        }
+    }
+
+    private fun finishForIdle(session: Session) {
+        if (!isCurrent(session)) return
+        stopSession(session, "Voice session ended after 60 seconds without speech.")
+    }
+
+    private fun notifyState(session: Session?, state: String) {
+        mainHandler.post {
+            if (session == null || currentSession?.id == session.id) listener.onState(state)
+        }
+    }
+
+    private fun isCurrent(session: Session): Boolean =
+        session.active.get() && currentSession?.id == session.id && !session.cancellation.isCancelled()
+
+    private fun createRecorder(): AudioRecord {
+        fun build(rate: Int): AudioRecord {
+            val minimum = AudioRecord.getMinBufferSize(
+                rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
+            )
+            if (minimum <= 0) throw IOException("Microphone configuration is unsupported.")
+            val recorder = AudioRecord.Builder()
+                .setAudioSource(MediaRecorder.AudioSource.VOICE_RECOGNITION)
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(rate)
+                        .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
+                        .build()
+                )
+                .setBufferSizeInBytes(max(minimum * 2, rate / 2))
+                .build()
+            if (recorder.state != AudioRecord.STATE_INITIALIZED) {
+                recorder.release()
+                throw IOException("Microphone configuration is unsupported.")
+            }
+            return recorder
+        }
+        return runCatching { build(TARGET_SAMPLE_RATE) }.getOrElse { build(FALLBACK_SAMPLE_RATE) }
+    }
+
+    private fun calculateRms(samples: ShortArray, count: Int): Double {
+        var sum = 0.0
+        for (index in 0 until count) {
+            val value = samples[index].toDouble()
+            sum += value * value
+        }
+        return sqrt(sum / count.coerceAtLeast(1))
+    }
+
+    private fun writePcm(output: ByteArrayOutputStream, samples: ShortArray, count: Int) {
+        for (index in 0 until count) {
+            val value = samples[index].toInt()
+            output.write(value and 0xff)
+            output.write((value shr 8) and 0xff)
+        }
+    }
+
+    private fun resampleTo16k(pcm: ByteArray, sourceRate: Int): ByteArray {
+        if (sourceRate == TARGET_SAMPLE_RATE) return pcm
+        val inputCount = pcm.size / 2
+        if (inputCount == 0) return ByteArray(0)
+        val input = ShortArray(inputCount) { index ->
+            val low = pcm[index * 2].toInt() and 0xff
+            val high = pcm[index * 2 + 1].toInt()
+            (high shl 8 or low).toShort()
+        }
+        val outputCount = (inputCount.toLong() * TARGET_SAMPLE_RATE / sourceRate).toInt()
+        val output = ByteArray(outputCount * 2)
+        for (index in 0 until outputCount) {
+            val sourcePosition = index.toDouble() * sourceRate / TARGET_SAMPLE_RATE
+            val left = sourcePosition.toInt().coerceIn(0, input.lastIndex)
+            val right = (left + 1).coerceAtMost(input.lastIndex)
+            val fraction = sourcePosition - left
+            val value = (input[left] * (1.0 - fraction) + input[right] * fraction).toInt()
+                .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+            output[index * 2] = (value and 0xff).toByte()
+            output[index * 2 + 1] = ((value shr 8) and 0xff).toByte()
+        }
+        return output
+    }
+
+    private fun pcmToWav(pcm: ByteArray, sampleRate: Int): ByteArray {
+        val output = ByteArrayOutputStream(44 + pcm.size)
+        val channels = 1
+        val bitsPerSample = 16
+        val byteRate = sampleRate * channels * bitsPerSample / 8
+        output.write("RIFF".toByteArray(Charsets.US_ASCII))
+        writeInt(output, 36 + pcm.size)
+        output.write("WAVEfmt ".toByteArray(Charsets.US_ASCII))
+        writeInt(output, 16)
+        writeShort(output, 1)
+        writeShort(output, channels)
+        writeInt(output, sampleRate)
+        writeInt(output, byteRate)
+        writeShort(output, channels * bitsPerSample / 8)
+        writeShort(output, bitsPerSample)
+        output.write("data".toByteArray(Charsets.US_ASCII))
+        writeInt(output, pcm.size)
+        output.write(pcm)
+        return output.toByteArray()
+    }
+
+    private fun writeInt(output: ByteArrayOutputStream, value: Int) {
+        output.write(value and 0xff)
+        output.write((value shr 8) and 0xff)
+        output.write((value shr 16) and 0xff)
+        output.write((value shr 24) and 0xff)
+    }
+
+    private fun writeShort(output: ByteArrayOutputStream, value: Int) {
+        output.write(value and 0xff)
+        output.write((value shr 8) and 0xff)
+    }
+
+    fun shutdown() {
+        stop()
+        tts.shutdown()
+        executor.shutdownNow()
+    }
+
+    companion object {
+        private const val TARGET_SAMPLE_RATE = 16_000
+        private const val FALLBACK_SAMPLE_RATE = 44_100
+        private const val MAX_CLIP_SECONDS = 15
+        private const val SESSION_IDLE_MS = 60_000L
+        private const val SPEECH_RMS_THRESHOLD = 520.0
+        private const val MAX_HISTORY_TURNS = 3
+        private const val ERROR_UTTERANCE = "genie-error"
+    }
+}
+
+/** Supplied by OverlayService immediately before each request, never by global window enumeration. */
+object ScreenSnapshotProvider {
+    @Volatile var current: (() -> ScreenSnapshot?) = { null }
+}

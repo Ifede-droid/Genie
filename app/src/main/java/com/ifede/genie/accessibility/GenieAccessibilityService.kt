@@ -103,9 +103,32 @@ class GenieAccessibilityService : AccessibilityService() {
             .also { lastSnapshot = it }
     }
 
+    /** Read-only observation for AI context; it must not clear pending approvals or replace action targets. */
+    fun observeForReasoning(): ScreenSnapshot {
+        val roots = findTargetRoots()
+        val primary = roots.firstOrNull {
+            it.first.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.first.isFocused
+        }?.second?.packageName?.toString()
+            ?: roots.firstOrNull { it.first.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+                ?.second?.packageName?.toString()
+        val observationId = ids.incrementAndGet()
+        val elements = mutableListOf<ScreenElement>()
+        val observed = mutableListOf<ObservedWindow>()
+        roots.forEachIndexed { index, (window, root) ->
+            val source = root.packageName?.toString()
+            val windowId = "reasoning-window-${window.id}-${index}"
+            val windowElements = mutableListOf<ScreenElement>()
+            collect(root, windowElements, 0, source, windowId, elements.size, registerTargets = false)
+            elements += windowElements
+            observed += ObservedWindow(windowId, windowTypeName(window.type), source, windowElements.size)
+            root.recycle()
+        }
+        return ScreenSnapshot(observationId, primary, System.currentTimeMillis(), elements, observed)
+    }
+
     private fun collect(
         node: AccessibilityNodeInfo, output: MutableList<ScreenElement>, depth: Int,
-        sourcePackage: String?, sourceWindowId: String, idOffset: Int
+        sourcePackage: String?, sourceWindowId: String, idOffset: Int, registerTargets: Boolean = true
     ) {
         if (depth > 24 || output.size >= 250) return
         val rawText = node.text?.toString().orEmpty()
@@ -118,7 +141,7 @@ class GenieAccessibilityService : AccessibilityService() {
         }
         if (label.isNotBlank() || node.isClickable || node.isEditable || node.isScrollable) {
             val id = idOffset + output.size + 1
-            targets[id] = AccessibilityNodeInfo.obtain(node)
+            if (registerTargets) targets[id] = AccessibilityNodeInfo.obtain(node)
             output += ScreenElement(
                 id, when {
                     node.isEditable -> "input"
@@ -132,7 +155,7 @@ class GenieAccessibilityService : AccessibilityService() {
         }
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue
-            collect(child, output, depth + 1, sourcePackage, sourceWindowId, idOffset)
+            collect(child, output, depth + 1, sourcePackage, sourceWindowId, idOffset, registerTargets)
             child.recycle()
         }
     }

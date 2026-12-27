@@ -7,9 +7,17 @@ object ActionPolicy {
     )
 
     fun requiresConfirmation(action: GenieAction, targetLabel: String?): Boolean {
-        if (action.type != GenieActionType.CLICK) return false
         val label = targetLabel.orEmpty().lowercase()
-        // Unknown/unlabelled clickable controls are treated cautiously.
+        if (action.type == GenieActionType.TYPE_TEXT) {
+            val sensitiveTerms = listOf(
+                "password", "passcode", "pin", "otp", "verification code",
+                "authentication", "security code", "card number", "cvv", "cvc",
+                "account number", "bank", "payment"
+            )
+            return label.isBlank() || sensitiveTerms.any { term -> label.contains(term) }
+        }
+        if (action.type != GenieActionType.CLICK) return false
+        // Unknown/unlabelled clickable controls and high-impact controls require approval.
         return label.isBlank() || highImpactTerms.any { term -> label.contains(term) }
     }
 
