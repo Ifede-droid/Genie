@@ -120,6 +120,41 @@ class VoiceSessionController(
 
     fun isActive(): Boolean = currentSession?.active?.get() == true
 
+    /** Speaks the real result after a user approves a pending action in the overlay. */
+    fun handleApprovedAction(initialResult: ActionResult) {
+        val session = currentSession ?: return
+        executor.execute {
+            var result = initialResult
+            if (result.code == ActionResultCode.EXECUTED_PENDING_VERIFICATION) {
+                result = listener.awaitActionResult(VERIFICATION_WAIT_MS) ?: ActionResult(
+                    ActionResultCode.VERIFICATION_UNCERTAIN,
+                    "The action was started, but Genie could not confirm the result."
+                )
+            }
+            val message = when (result.code) {
+                ActionResultCode.VERIFIED -> "Approved action completed. ${result.message}"
+                ActionResultCode.VERIFICATION_UNCERTAIN -> "The approved action was attempted, but I could not verify the result. No retry was made."
+                else -> "The approved action was not completed. ${result.message}"
+            }
+            if (isCurrent(session)) {
+                session.history += ConversationTurn("User approved the pending action", message)
+                while (session.history.size > MAX_HISTORY_TURNS) session.history.removeAt(0)
+                speakForSession(session, message)
+            }
+        }
+    }
+
+    fun announceStatus(message: String) {
+        val session = currentSession ?: return
+        executor.execute {
+            if (isCurrent(session)) {
+                session.history += ConversationTurn("Approval status", message)
+                while (session.history.size > MAX_HISTORY_TURNS) session.history.removeAt(0)
+                speakForSession(session, message)
+            }
+        }
+    }
+
     private fun startSession() {
         mainHandler.post { tts.stop() }
         val apiKey = keyStore.read()
