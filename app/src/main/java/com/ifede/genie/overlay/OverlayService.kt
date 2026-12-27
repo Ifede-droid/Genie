@@ -333,8 +333,13 @@ class OverlayService : Service() {
     }
 
     private fun toggleVoiceSession() {
+        val service = GenieAccessibilityService.current()
         if (voiceController?.isActive() == true) {
-            GenieAccessibilityService.current()?.cancelPendingConfirmation()
+            service?.cancelPendingConfirmation()
+        } else {
+            // Stop disables automation as well as voice. Starting a fresh voice session
+            // explicitly restores the action path instead of silently listening-only.
+            service?.resumeAutomation()
         }
         voiceController?.toggle()
     }
