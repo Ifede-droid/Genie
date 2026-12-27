@@ -99,19 +99,19 @@ class OverlayService : Service() {
                 updatePanelVoiceStatus()
             }
 
-            override fun onReply(reply: ReasoningReply, snapshot: ScreenSnapshot) {
+            override fun onReply(reply: ReasoningReply, snapshot: ScreenSnapshot): ActionResult? {
                 latestVoiceMessage = reply.say
                 latestProposal = ""
+                var actionResult: ActionResult? = null
                 if (reply.action != null) {
                     val service = GenieAccessibilityService.current()
-                    val result = if (service == null) {
+                    actionResult = if (service == null) {
                         ActionResult(ActionResultCode.SERVICE_UNAVAILABLE, "Accessibility service is unavailable.")
                     } else {
-                        // Re-observe immediately before execution. A model response may arrive
-                        // after the app has changed; only remap a unique matching target.
+                        // Re-observe immediately before acting; never use the reasoning snapshot as a live target.
                         val fresh = service.observeScreen()
                         if (fresh.packageName != snapshot.packageName) {
-                            ActionResult(ActionResultCode.REJECTED_PACKAGE, "The active app changed while Genie was reasoning. Please try again.")
+                            ActionResult(ActionResultCode.REJECTED_PACKAGE, "The active app changed while Genie was reasoning. Genie did not act.")
                         } else if (reply.action.type == GenieActionType.GLOBAL_BACK) {
                             service.execute(GenieAction(
                                 type = reply.action.type,
@@ -145,16 +145,39 @@ class OverlayService : Service() {
                             }
                         }
                     }
-                    latestProposal = result.message
-                    if (result.code == ActionResultCode.CONFIRMATION_REQUIRED) {
-                        latestVoiceMessage = "This action needs your on-screen approval."
-                    } else if (result.code == ActionResultCode.EXECUTED_PENDING_VERIFICATION) {
-                        latestVoiceMessage = "Action sent. Genie is checking the screen."
-                    } else {
-                        latestVoiceMessage = result.message
+                    when (actionResult.code) {
+                        ActionResultCode.CONFIRMATION_REQUIRED -> {
+                            latestVoiceMessage = "Approval required. Review the details below."
+                            latestProposal = service?.pendingActionSummary().orEmpty()
+                        }
+                        ActionResultCode.EXECUTED_PENDING_VERIFICATION -> {
+                            latestVoiceMessage = "Action started. Checking the result."
+                            latestProposal = actionResult.message
+                        }
+                        else -> {
+                            latestVoiceMessage = actionResult.message
+                            latestProposal = ""
+                        }
                     }
                 }
                 updatePanelVoiceStatus()
+                return actionResult
+            }
+
+            override fun awaitActionResult(timeoutMs: Long): ActionResult? {
+                val result = GenieAccessibilityService.current()?.awaitLastVerification(timeoutMs)
+                if (result != null) {
+                    handler.post {
+                        latestVoiceMessage = when (result.code) {
+                            ActionResultCode.VERIFIED -> "Action verified."
+                            ActionResultCode.VERIFICATION_UNCERTAIN -> "Action result uncertain."
+                            else -> result.message
+                        }
+                        latestProposal = result.message
+                        updatePanelVoiceStatus()
+                    }
+                }
+                return result
             }
 
             override fun onError(message: String) {
@@ -307,15 +330,18 @@ class OverlayService : Service() {
     }
 
     private fun toggleVoiceSession() {
+        if (voiceController?.isActive() == true) {
+            GenieAccessibilityService.current()?.cancelPendingConfirmation()
+        }
         voiceController?.toggle()
     }
 
     private fun captureSnapshotOnMainThread(): ScreenSnapshot? {
-        if (Looper.myLooper() == Looper.getMainLooper()) return GenieAccessibilityService.current()?.observeScreen()
+        if (Looper.myLooper() == Looper.getMainLooper()) return GenieAccessibilityService.current()?.observeForReasoning()
         val latch = CountDownLatch(1)
         var snapshot: ScreenSnapshot? = null
         handler.post {
-            snapshot = GenieAccessibilityService.current()?.observeScreen()
+            snapshot = GenieAccessibilityService.current()?.observeForReasoning()
             latch.countDown()
         }
         return if (latch.await(2, TimeUnit.SECONDS)) snapshot else null
@@ -441,10 +467,20 @@ class OverlayService : Service() {
         val actionRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         actionRow.addView(makeButton("Approve") {
             val result = GenieAccessibilityService.approveFromOverlay()
+            latestVoiceMessage = result.message
+            latestProposal = ""
+            updatePanelVoiceStatus()
             Toast.makeText(this@OverlayService, result.message, Toast.LENGTH_SHORT).show()
+        }, LinearLayout.LayoutParams(0, dp(36), 1f))
+        actionRow.addView(makeButton("Cancel approval") {
+            GenieAccessibilityService.current()?.cancelPendingConfirmation()
+            latestVoiceMessage = "Pending approval cancelled. Genie did not act."
+            latestProposal = ""
+            updatePanelVoiceStatus()
         }, LinearLayout.LayoutParams(0, dp(36), 1f))
         actionRow.addView(makeButton("Stop") {
             voiceController?.stop()
+            GenieAccessibilityService.current()?.cancelPendingConfirmation()
             GenieAccessibilityService.stopFromOverlay()
             Toast.makeText(this@OverlayService, "Genie voice and automation stopped.", Toast.LENGTH_SHORT).show()
         }, LinearLayout.LayoutParams(0, dp(36), 1f))
