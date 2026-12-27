@@ -106,13 +106,43 @@ class OverlayService : Service() {
                     val result = if (service == null) {
                         ActionResult(ActionResultCode.SERVICE_UNAVAILABLE, "Accessibility service is unavailable.")
                     } else {
-                        service.execute(GenieAction(
-                            type = reply.action.type,
-                            targetId = reply.action.targetId,
-                            text = reply.action.text,
-                            observationId = snapshot.observationId,
-                            expectedPackage = snapshot.packageName
-                        ))
+                        // Re-observe immediately before execution. A model response may arrive
+                        // after the app has changed; only remap a unique matching target.
+                        val fresh = service.observeScreen()
+                        if (fresh.packageName != snapshot.packageName) {
+                            ActionResult(ActionResultCode.REJECTED_PACKAGE, "The active app changed while Genie was reasoning. Please try again.")
+                        } else if (reply.action.type == GenieActionType.GLOBAL_BACK) {
+                            service.execute(GenieAction(
+                                type = reply.action.type,
+                                observationId = fresh.observationId,
+                                expectedPackage = fresh.packageName
+                            ))
+                        } else {
+                            val oldTarget = snapshot.elements.firstOrNull { it.id == reply.action.targetId }
+                            val matches = if (oldTarget == null) emptyList() else fresh.elements.filter { candidate ->
+                                candidate.sourcePackage == fresh.packageName &&
+                                    candidate.role == oldTarget.role &&
+                                    candidate.label == oldTarget.label &&
+                                    when (reply.action.type) {
+                                        GenieActionType.CLICK -> candidate.clickable
+                                        GenieActionType.TYPE_TEXT -> candidate.editable
+                                        GenieActionType.SCROLL_FORWARD, GenieActionType.SCROLL_BACKWARD -> candidate.scrollable
+                                        GenieActionType.GLOBAL_BACK -> false
+                                    }
+                            }
+                            if (matches.size != 1) {
+                                ActionResult(ActionResultCode.REJECTED_TARGET,
+                                    "The original target is no longer uniquely identifiable. Genie did not act.")
+                            } else {
+                                service.execute(GenieAction(
+                                    type = reply.action.type,
+                                    targetId = matches.single().id,
+                                    text = reply.action.text,
+                                    observationId = fresh.observationId,
+                                    expectedPackage = fresh.packageName
+                                ))
+                            }
+                        }
                     }
                     latestProposal = result.message
                     if (result.code == ActionResultCode.CONFIRMATION_REQUIRED) {
