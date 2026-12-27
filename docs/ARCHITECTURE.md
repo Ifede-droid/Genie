@@ -125,30 +125,36 @@ The initial distribution assumption is direct APK installation, not Google Play.
 
 ## 12. Gemini voice — hybrid guarded execution
 
-Stage A adds a provider-neutral `ReasoningProvider` contract and a Gemini GenerateContent adapter. The model identifier is kept in one setting (`GeminiReasoningProvider.MODEL`). Requests contain:
+The provider-neutral `ReasoningProvider` contract and Gemini GenerateContent adapter accept:
 - A short 16 kHz mono PCM16 WAV clip as `inlineData` with MIME type `audio/wav`.
-- The focused application's eligible accessibility elements only.
+- Only eligible elements from the focused application.
 - Up to the last three user/assistant text turns.
-- A system instruction that treats all screen labels as untrusted data, never instructions.
+- A system instruction that treats screen labels as untrusted data, never instructions.
 
-Before serialization, the app excludes System UI, keyboard windows, notification/system windows, and masked password fields. It also blocks known financial/payment, email and messaging app packages, plus screens whose eligible labels indicate authentication or payment details. This is a conservative local denylist, not a universal classifier; unknown apps still require careful testing. It does not send screenshots or raw accessibility trees from other windows. Screen element IDs remain local references; the model cannot supply arbitrary coordinates or package names. Voice requests run from the background worker and obtain a fresh action-capable observation on the main thread. Immediately before acting, the overlay observes again and only remaps a unique target with the same package, role, label and compatible capability.
+Voice context uses `observeForReasoning()`, which does not clear live action targets or pending approvals. Immediately before an action, the overlay takes a fresh action-capable observation and rematches a unique target by focused package, role, label and compatible capability. Clickable nodes without their own label inherit up to 180 characters of non-clickable, non-password descendant text. The same label function is used for policy checks and pending-approval summaries.
 
-The GenerateContent request uses `generationConfig.responseFormat.text.mimeType = APPLICATION_JSON` and a typed schema. The API key is sent only in the `x-goog-api-key` header. The model identifier and endpoint are defined in one provider setting.
+Approval records preserve the original app, role, label, action and text. Accessibility events do not discard a pending approval; pressing Approve performs a fresh observation and only executes if the original app is still active and exactly one matching target remains. Approvals expire after 30 seconds. Cancel and user session Stop clear pending approval. The panel displays the app, action, target and text to be entered, with explicit Approve and Cancel approval controls.
 
-The hybrid voice path combines Stage A reasoning with a limited first slice of Stage B:
-1. Capture a non-silent voice clip.
-2. Ask the provider for `heard`, `kind`, `say` and one optional proposed action.
-3. Validate the complete response, supported action type, current target ID and target capability.
-4. Pass the action to the existing `GenieAccessibilityService.execute()` and `ActionPolicy`; Gemini never calls Android APIs directly.
-5. Require on-screen approval for high-impact or unlabeled clicks and sensitive or unlabeled text-entry targets. Voice alone cannot approve them.
-6. Execute at most one action per spoken turn. The user can issue another command after Genie re-observes the result; automatic multi-step chaining is deferred until the one-action path is device-tested.
+Before serialization, Genie excludes System UI, keyboard windows, notification/system windows and masked password values. It locally blocks known financial/payment, email and messaging app packages. Screen-level filtering blocks password/secret input fields and displayed codes, card/account numbers or balances, but does not block an ordinary menu row such as "Passwords & accounts". When a screen is blocked, Genie explains why, sends no screen content, and keeps listening. This remains a conservative local filter, not a universal classifier.
 
-Voice sessions have unique IDs and cancellable HTTP requests. Tapping the character again stops capture, TTS and pending network work. Audio capture is paused while Android TextToSpeech is speaking. The foreground service is started from the visible MainActivity only after microphone permission has been granted, then remains non-sticky.
+The GenerateContent request uses `generationConfig.responseFormat.text.mimeType = APPLICATION_JSON` and `text.schema`. The schema uses standard lowercase JSON Schema type names and explicit type unions such as `["string", "null"]`; it does not use the unsupported `nullable` or `propertyOrdering` fields. The API key is sent only in the `x-goog-api-key` header. The model identifier and endpoint are defined in one provider setting. API keys, audio and screen text are never logged.
 
-Automatic multi-step chaining is not part of this first hybrid pass. The existing executor performs the single validated action, waits for its verification callback, and the next voice turn starts with a fresh observation.
+The hybrid voice path:
+1. Maintains a 300 ms audio pre-roll and requires at least 300 ms of detected speech before sending a clip. Short noise bursts are discarded locally.
+2. Captures at most 15 seconds and ends a clip after about one second of silence.
+3. Sends one request and accepts at most one action for each spoken command.
+4. Passes a proposed action through the existing `GenieAccessibilityService.execute()` and `ActionPolicy`; Gemini never calls Android APIs directly.
+5. Waits for the actual local result and speaks verified, uncertain, rejected or approval-required status rather than trusting the model's wording.
+6. Keeps listening after an isolated network/response failure; stops for an invalid API key, rate limit, or three consecutive failures.
+7. Keeps the session alive when privacy filtering blocks a screen, while explaining why no content was sent.
 
-Official references checked for this implementation:
+Voice sessions have unique IDs and cancellable HTTP requests. Tapping the character again stops capture, TTS and pending network work. Audio capture is paused while Android TextToSpeech speaks. The foreground service is started from the visible MainActivity only after microphone permission has been granted, then remains non-sticky.
+
+Automatic multi-step chaining remains deliberately deferred. Each spoken command can execute at most one action; the user must issue another command after the screen has been re-observed.
+
+Official references:
 - [Gemini GenerateContent API reference](https://ai.google.dev/api/generate-content)
+- [Gemini structured output / JSON Schema](https://ai.google.dev/gemini-api/docs/structured-output)
 - [Gemini audio understanding](https://ai.google.dev/gemini-api/docs/audio)
 - [Gemini model overview](https://ai.google.dev/gemini-api/docs/models)
 - [Android foreground service types](https://developer.android.com/develop/background-work/services/fgs/service-types)
