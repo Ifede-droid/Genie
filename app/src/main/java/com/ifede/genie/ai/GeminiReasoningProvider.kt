@@ -22,7 +22,13 @@ class GeminiReasoningProvider : ReasoningProvider {
             focusedPackage.startsWith("com.google.android.inputmethod")) {
             throw ProviderException("Genie will not send System UI or keyboard content to Gemini.")
         }
+        if (focusedPackage.isSensitiveAppPackage()) {
+            throw ProviderException("Genie will not send financial, messaging or email app content to Gemini.")
+        }
         val visibleElements = request.snapshot.focusedAppElements()
+        if (visibleElements.containsSensitiveField()) {
+            throw ProviderException("Genie will not send screens containing authentication or payment details to Gemini.")
+        }
         val allowedTargets = visibleElements.associateBy { it.id }
         val body = buildRequest(request, visibleElements)
         val connection = (URL(ENDPOINT).openConnection() as HttpURLConnection).apply {
