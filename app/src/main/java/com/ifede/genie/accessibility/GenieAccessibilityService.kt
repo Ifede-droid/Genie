@@ -1,6 +1,9 @@
 package com.ifede.genie.accessibility
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
+import android.graphics.Path
+import android.graphics.Rect
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -265,8 +268,46 @@ class GenieAccessibilityService : AccessibilityService() {
                 node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
             }
         }
-        GenieActionType.SCROLL_FORWARD -> node?.isScrollable == true && node.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
-        GenieActionType.SCROLL_BACKWARD -> node?.isScrollable == true && node.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)
+        GenieActionType.SCROLL_FORWARD -> node?.isScrollable == true &&
+            (node.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) || swipeWithin(node, true))
+        GenieActionType.SCROLL_BACKWARD -> node?.isScrollable == true &&
+            (node.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD) || swipeWithin(node, false))
+    }
+
+    /**
+     * Fallback for scroll containers that expose a scrollable node but do not implement
+     * ACTION_SCROLL_FORWARD/BACKWARD. Forward scrolls content toward later items (finger up).
+     */
+    private fun swipeWithin(node: AccessibilityNodeInfo, forward: Boolean): Boolean {
+        val bounds = Rect()
+        node.getBoundsInScreen(bounds)
+        val metrics = resources.displayMetrics
+        if (!bounds.intersect(0, 0, metrics.widthPixels, metrics.heightPixels)) return false
+        if (bounds.height() < 200 || bounds.width() < 80) return false
+        val x = bounds.exactCenterX()
+        val startY = if (forward) bounds.top + bounds.height() * 0.78f
+            else bounds.top + bounds.height() * 0.22f
+        val endY = if (forward) bounds.top + bounds.height() * 0.22f
+            else bounds.top + bounds.height() * 0.78f
+        val path = Path().apply {
+            moveTo(x, startY)
+            lineTo(x, endY)
+        }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0L, 350L))
+            .build()
+        return dispatchGesture(gesture, object : GestureResultCallback() {
+            override fun onCompleted(gestureDescription: GestureDescription?) {
+                // The normal post-action screen verification remains authoritative.
+            }
+            override fun onCancelled(gestureDescription: GestureDescription?) {
+                lastVerification = ActionResult(
+                    ActionResultCode.VERIFICATION_UNCERTAIN,
+                    "Android cancelled the scroll gesture. Genie did not retry it."
+                )
+                verificationLatch?.countDown()
+            }
+        }, handler)
     }
 
     private fun verifyAfterAction(action: GenieAction, before: ScreenSnapshot?) {
