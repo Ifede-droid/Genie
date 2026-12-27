@@ -6,10 +6,11 @@ ChatGPT's connected GitHub integration is used for authorized repository edits.
 
 ## Shared development context
 
-Before reviewing or proposing work, read [docs/DEVELOPMENT_HANDOFF.md](docs/DEVELOPMENT_HANDOFF.md) for meaningful decisions and developments discussed with the user outside the repository.
+Before reviewing or proposing work, read [docs/DEVELOPMENT_HANDOFF.md](docs/DEVELOPMENT_HANDOFF.md), especially its **CGPT/C communication convention** and dated development updates.
 
-The handoff is context, not an app specification:
-- Distinguish user-confirmed requirements from ideas merely discussed.
+The user may prefix Genie-related messages to ChatGPT with `cgpt` or simply `c`. This is a signal that the relevant discussion should be considered for the shared development handoff. It is not, by itself, approval for a proposed feature or code change.
+
+- Distinguish user-confirmed decisions from ideas merely discussed.
 - Treat source code as the authority for implementation status.
 - Do not infer approval, implementation or technical decisions that are not recorded.
 - Keep the handoff concise and update it when meaningful new decisions are made.
