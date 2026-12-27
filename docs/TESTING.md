@@ -46,3 +46,11 @@
 - Screenshot observation, gesture-based coordinates, saved routines and speech are not implemented.
 - A changed screen is a conservative verification signal, not proof that every intended semantic outcome occurred.
 - This source has not yet been built or tested on a physical device.
+
+
+### Multi-window screen observation
+1. Open an app and tap the Genie bubble, then choose **Observe current screen**. Confirm the focused application is listed and Genie is not.
+2. Open the keyboard in an editable field and observe again. Confirm a keyboard window is listed when Android exposes it to accessibility.
+3. Use split screen with two apps visible. Observe and confirm both application windows are listed when both are reported by Android.
+4. Confirm password fields remain masked in every observed window.
+5. Repeat with a modal/system surface. Note that Android only exposes windows considered interactive to the accessibility service; some visual content may not have readable accessibility nodes.
