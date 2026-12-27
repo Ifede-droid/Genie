@@ -187,6 +187,15 @@ class GenieAccessibilityService : AccessibilityService() {
         Toast.makeText(this, lastVerification?.message, Toast.LENGTH_SHORT).show()
     }
 
+    fun pendingActionSummary(): String {
+        val action = pendingConfirmation ?: return "No action is waiting for approval."
+        val label = action.targetId?.let { targets[it] }?.let {
+            it.text?.toString()?.takeIf { value -> value.isNotBlank() }
+                ?: it.contentDescription?.toString()?.takeIf { value -> value.isNotBlank() }
+        }.orEmpty()
+        return "App: ${currentPackage ?: "unknown"}\nAction: ${action.type.name}\nTarget: ${label.ifBlank { "Unlabelled control" }}"
+    }
+
     fun approvePendingAction(): ActionResult {
         val action = pendingConfirmation
             ?: return ActionResult(ActionResultCode.REJECTED_INPUT, "There is no action waiting for approval.")
@@ -218,6 +227,8 @@ class GenieAccessibilityService : AccessibilityService() {
             val service = instance ?: return ActionResult(ActionResultCode.SERVICE_UNAVAILABLE, "Accessibility service is unavailable.")
             return service.approvePendingAction()
         }
+        fun pendingSummary(): String =
+            instance?.pendingActionSummary() ?: "Genie screen observation is unavailable."
         fun stopFromOverlay() {
             instance?.stopAutomation()
         }
