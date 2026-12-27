@@ -48,6 +48,28 @@ The user approved the proposed Stage 1 movement scope and explicitly added that 
 
 **Next work:** Implement and test the movement controller as part of Stage 1. Do not generate an APK/release without the user's explicit approval.
 
+### 2026-12-27 — Readable observation results and character idle animation
+
+**Type:** User-confirmed implementation request for the next debug test APK.
+
+The user tested the observation build and confirmed the observation feature works, but the captured information is too small/cramped to read. Split-screen is not testable on the user's current phones because they do not provide split-screen mode; do not mark this as a Genie failure.
+
+**Requested observation UI improvements:**
+- Increase text size and spacing for phone readability.
+- Separate captured elements by source app/package.
+- Show each observed window and its element count.
+- Show the total number of captured elements.
+- Keep long results scrollable and avoid clipping.
+- Make the result text selectable where practical.
+
+**Requested character idle animation:**
+- Add natural blinking at varied intervals.
+- Add slow, subtle side-to-side idle movement.
+- Keep the character responsive and tappable; animation must not interfere with manual dragging or controls.
+- Keep animation lightweight for the user's Android device.
+
+**Build scope:** Include these changes in the next debug test APK. Do not merge the draft PR or create a production release without separate explicit approval. Verify CI compilation and APK artifact generation, then request physical-device testing. Split-screen remains unverified on the user's current device, not failed.
+ 
 ## Existing project baseline
 
 - The repository is a private Android project. The user builds with AndroidIDE.
