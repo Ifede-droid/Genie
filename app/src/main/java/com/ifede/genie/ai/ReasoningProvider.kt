@@ -54,6 +54,10 @@ class RequestCancellation {
 
 internal fun ScreenSnapshot.focusedAppElements(): List<ScreenElement> {
     val focusedPackage = packageName ?: return emptyList()
+    if (focusedPackage.contains("systemui", ignoreCase = true) ||
+        focusedPackage.contains("permissioncontroller", ignoreCase = true) ||
+        focusedPackage.startsWith("com.android.inputmethod") ||
+        focusedPackage.startsWith("com.google.android.inputmethod")) return emptyList()
     val focusedWindows = observedWindows
         .filter { it.type == "APPLICATION" && it.packageName == focusedPackage }
         .map { it.windowId }
@@ -63,6 +67,6 @@ internal fun ScreenSnapshot.focusedAppElements(): List<ScreenElement> {
         element.sourcePackage == focusedPackage &&
             element.sourceWindowId != null && element.sourceWindowId in focusedWindows &&
             element.label != "••••••" &&
-            element.label.isNotBlank()
+            (element.label.isNotBlank() || element.clickable || element.editable || element.scrollable)
     }
 }
