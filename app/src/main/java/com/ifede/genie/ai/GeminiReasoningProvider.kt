@@ -115,8 +115,12 @@ class GeminiReasoningProvider : ReasoningProvider {
             .put(
                 "generationConfig",
                 JSONObject()
-                    .put("responseMimeType", "application/json")
-                    .put("responseJsonSchema", responseSchema())
+                    .put("responseFormat", JSONObject().put(
+                        "text",
+                        JSONObject()
+                            .put("mimeType", "APPLICATION_JSON")
+                            .put("schema", responseSchema())
+                    ))
                     .put("temperature", 0.2)
                     .put("maxOutputTokens", 320)
             )
@@ -126,37 +130,32 @@ class GeminiReasoningProvider : ReasoningProvider {
         JSONObject().put("role", role).put("parts", JSONArray().put(JSONObject().put("text", text)))
 
     private fun responseSchema(): JSONObject {
-        val string = JSONObject().put("type", "string")
-        val nullableString = JSONObject().put("anyOf", JSONArray().put(string).put(JSONObject().put("type", "null")))
-        val nullableInteger = JSONObject().put("anyOf", JSONArray()
-            .put(JSONObject().put("type", "integer"))
-            .put(JSONObject().put("type", "null")))
+        val string = JSONObject().put("type", "STRING")
+        val nullableString = JSONObject().put("type", "STRING").put("nullable", true)
+        val nullableInteger = JSONObject().put("type", "INTEGER").put("nullable", true)
         val actionProperties = JSONObject()
-            .put("type", JSONObject().put("type", "string").put("enum", JSONArray()
+            .put("type", JSONObject().put("type", "STRING").put("enum", JSONArray()
                 .put("CLICK").put("TYPE_TEXT").put("SCROLL_FORWARD").put("SCROLL_BACKWARD").put("GLOBAL_BACK")))
             .put("targetId", nullableInteger)
             .put("text", nullableString)
         val actionSchema = JSONObject()
-            .put("type", "object")
+            .put("type", "OBJECT")
+            .put("nullable", true)
             .put("properties", actionProperties)
             .put("required", JSONArray().put("type").put("targetId").put("text"))
-            .put("additionalProperties", false)
-        val nullableAction = JSONObject().put("anyOf", JSONArray()
-            .put(actionSchema)
-            .put(JSONObject().put("type", "null")))
         return JSONObject()
-            .put("type", "object")
+            .put("type", "OBJECT")
             .put(
                 "properties",
                 JSONObject()
                     .put("heard", string)
-                    .put("kind", JSONObject().put("type", "string").put("enum", JSONArray()
+                    .put("kind", JSONObject().put("type", "STRING").put("enum", JSONArray()
                         .put("reply").put("action").put("ask").put("done")))
                     .put("say", string)
-                    .put("action", nullableAction)
+                    .put("action", actionSchema)
             )
             .put("required", JSONArray().put("heard").put("kind").put("say").put("action"))
-            .put("additionalProperties", false)
+            .put("propertyOrdering", JSONArray().put("heard").put("kind").put("say").put("action"))
     }
 
     private fun validateReply(json: JSONObject, allowedTargets: Map<Int, ScreenElement>): ReasoningReply {
