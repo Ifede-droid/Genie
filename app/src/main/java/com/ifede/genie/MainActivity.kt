@@ -105,7 +105,7 @@ class MainActivity : Activity() {
             refreshStatus()
         })
         val note = TextView(this).apply {
-            text = "Privacy: only the focused app's non-sensitive accessibility elements and your recorded speech clips are sent to Gemini. Password fields, keyboard windows, system UI and notifications are excluded. The API key is encrypted with Android Keystore and is never logged."
+            text = "Privacy: only the focused app's non-sensitive accessibility elements and your recorded speech clips are sent to Gemini. Password fields, keyboard windows, System UI and notifications are excluded. Known banking/payment, email and messaging apps are blocked locally. The API key is encrypted with Android Keystore and is never logged."
             textSize = 12f
             setPadding(0, dp(22), 0, 0)
         }
