@@ -102,68 +102,69 @@ class OverlayService : Service() {
             override fun onReply(reply: ReasoningReply, snapshot: ScreenSnapshot): ActionResult? {
                 latestVoiceMessage = reply.say
                 latestProposal = ""
-                if (reply.action != null) {
-                    val service = GenieAccessibilityService.current()
-                    val actionResult: ActionResult = if (service == null) {
-                        ActionResult(ActionResultCode.SERVICE_UNAVAILABLE, "Accessibility service is unavailable.")
+                if (reply.action == null) {
+                    updatePanelVoiceStatus()
+                    return null
+                }
+
+                val service = GenieAccessibilityService.current()
+                val actionResult: ActionResult = if (service == null) {
+                    ActionResult(ActionResultCode.SERVICE_UNAVAILABLE, "Accessibility service is unavailable.")
+                } else {
+                    // Re-observe immediately before acting; never use the reasoning snapshot as a live target.
+                    val fresh = service.observeScreen()
+                    if (fresh.packageName != snapshot.packageName) {
+                        ActionResult(ActionResultCode.REJECTED_PACKAGE, "The active app changed while Genie was reasoning. Genie did not act.")
+                    } else if (reply.action.type == GenieActionType.GLOBAL_BACK) {
+                        service.execute(GenieAction(
+                            type = reply.action.type,
+                            observationId = fresh.observationId,
+                            expectedPackage = fresh.packageName
+                        ))
                     } else {
-                        // Re-observe immediately before acting; never use the reasoning snapshot as a live target.
-                        val fresh = service.observeScreen()
-                        if (fresh.packageName != snapshot.packageName) {
-                            ActionResult(ActionResultCode.REJECTED_PACKAGE, "The active app changed while Genie was reasoning. Genie did not act.")
-                        } else if (reply.action.type == GenieActionType.GLOBAL_BACK) {
+                        val oldTarget = snapshot.elements.firstOrNull { it.id == reply.action.targetId }
+                        val matches = if (oldTarget == null) emptyList() else fresh.elements.filter { candidate ->
+                            candidate.sourcePackage == fresh.packageName &&
+                                candidate.role == oldTarget.role &&
+                                candidate.label == oldTarget.label &&
+                                when (reply.action.type) {
+                                    GenieActionType.CLICK -> candidate.clickable
+                                    GenieActionType.TYPE_TEXT -> candidate.editable
+                                    GenieActionType.SCROLL_FORWARD, GenieActionType.SCROLL_BACKWARD -> candidate.scrollable
+                                    GenieActionType.GLOBAL_BACK -> false
+                                }
+                        }
+                        if (matches.size != 1) {
+                            ActionResult(ActionResultCode.REJECTED_TARGET,
+                                "The original target is no longer uniquely identifiable. Genie did not act.")
+                        } else {
                             service.execute(GenieAction(
                                 type = reply.action.type,
+                                targetId = matches.single().id,
+                                text = reply.action.text,
                                 observationId = fresh.observationId,
                                 expectedPackage = fresh.packageName
                             ))
-                        } else {
-                            val oldTarget = snapshot.elements.firstOrNull { it.id == reply.action.targetId }
-                            val matches = if (oldTarget == null) emptyList() else fresh.elements.filter { candidate ->
-                                candidate.sourcePackage == fresh.packageName &&
-                                    candidate.role == oldTarget.role &&
-                                    candidate.label == oldTarget.label &&
-                                    when (reply.action.type) {
-                                        GenieActionType.CLICK -> candidate.clickable
-                                        GenieActionType.TYPE_TEXT -> candidate.editable
-                                        GenieActionType.SCROLL_FORWARD, GenieActionType.SCROLL_BACKWARD -> candidate.scrollable
-                                        GenieActionType.GLOBAL_BACK -> false
-                                    }
-                            }
-                            if (matches.size != 1) {
-                                ActionResult(ActionResultCode.REJECTED_TARGET,
-                                    "The original target is no longer uniquely identifiable. Genie did not act.")
-                            } else {
-                                service.execute(GenieAction(
-                                    type = reply.action.type,
-                                    targetId = matches.single().id,
-                                    text = reply.action.text,
-                                    observationId = fresh.observationId,
-                                    expectedPackage = fresh.packageName
-                                ))
-                            }
-                        }
-                    }
-                    when (actionResult.code) {
-                        ActionResultCode.CONFIRMATION_REQUIRED -> {
-                            latestVoiceMessage = "Approval required. Review the details below."
-                            latestProposal = service?.pendingActionSummary().orEmpty()
-                        }
-                        ActionResultCode.EXECUTED_PENDING_VERIFICATION -> {
-                            latestVoiceMessage = "Action started. Checking the result."
-                            latestProposal = actionResult.message
-                        }
-                        else -> {
-                            latestVoiceMessage = actionResult.message
-                            latestProposal = ""
                         }
                     }
                 }
-                updatePanelVoiceStatus()
-                    return actionResult
+
+                when (actionResult.code) {
+                    ActionResultCode.CONFIRMATION_REQUIRED -> {
+                        latestVoiceMessage = "Approval required. Review the details below."
+                        latestProposal = service?.pendingActionSummary().orEmpty()
+                    }
+                    ActionResultCode.EXECUTED_PENDING_VERIFICATION -> {
+                        latestVoiceMessage = "Action started. Checking the result."
+                        latestProposal = actionResult.message
+                    }
+                    else -> {
+                        latestVoiceMessage = actionResult.message
+                        latestProposal = ""
+                    }
                 }
                 updatePanelVoiceStatus()
-                return null
+                return actionResult
             }
 
             override fun awaitActionResult(timeoutMs: Long): ActionResult? {
