@@ -238,10 +238,15 @@ class GeminiReasoningProvider : ReasoningProvider {
                     .put("clickable", element.clickable)
                     .put("editable", element.editable)
                     .put("scrollable", element.scrollable)
+                    .put("bounds", element.bounds?.let { bounds -> JSONObject()
+                        .put("left", bounds.left).put("top", bounds.top)
+                        .put("right", bounds.right).put("bottom", bounds.bottom) } ?: JSONObject.NULL)
             )
         }
         val screenText = JSONObject()
             .put("focusedApp", request.snapshot.packageName ?: "unknown")
+            .put("screenWidth", request.snapshot.screenWidth)
+            .put("screenHeight", request.snapshot.screenHeight)
             .put("elements", elementJson)
             .toString()
         // Keep the focused app data in the same user turn as the audio, not in the system instruction.
@@ -271,14 +276,19 @@ class GeminiReasoningProvider : ReasoningProvider {
         val nullableInteger = JSONObject().put("type", JSONArray().put("integer").put("null"))
         val actionTypeNames = JSONArray()
         GenieActionType.values().forEach { actionTypeNames.put(it.name) }
+        val nullableNumber = JSONObject().put("type", JSONArray().put("number").put("null"))
         val actionProperties = JSONObject()
             .put("type", JSONObject().put("type", "string").put("enum", actionTypeNames))
-            .put("targetId", nullableInteger)
-            .put("text", nullableString)
+            .put("targetId", nullableInteger).put("text", nullableString)
+            .put("x", nullableNumber).put("y", nullableNumber)
+            .put("endX", nullableNumber).put("endY", nullableNumber)
+            .put("durationMs", JSONObject().put("type", JSONArray().put("integer").put("null")))
+            .put("appName", nullableString)
         val actionSchema = JSONObject()
             .put("type", JSONArray().put("object").put("null"))
             .put("properties", actionProperties)
-            .put("required", JSONArray().put("type").put("targetId").put("text"))
+            .put("required", JSONArray().put("type").put("targetId").put("text")
+                .put("x").put("y").put("endX").put("endY").put("durationMs").put("appName"))
         return JSONObject()
             .put("type", "object")
             .put(
@@ -307,7 +317,7 @@ class GeminiReasoningProvider : ReasoningProvider {
         val rawAction = json.opt("action")
         val action = if (kind == "action") {
             if (rawAction !is JSONObject) throw ProviderException("Gemini returned an invalid action. The session has stopped.")
-            requireExactKeys(rawAction, setOf("type", "targetId", "text"))
+            requireExactKeys(rawAction, setOf("type", "targetId", "text", "x", "y", "endX", "endY", "durationMs", "appName"))
             val typeName = requiredString(rawAction, "type", 32)
             val type = GenieActionType.values().firstOrNull { it.name == typeName }
                 ?: throw ProviderException("Gemini proposed an unsupported action. The session has stopped.")
@@ -324,27 +334,56 @@ class GeminiReasoningProvider : ReasoningProvider {
                 is String -> rawText
                 else -> throw ProviderException("Gemini proposed invalid text. The session has stopped.")
             }
-            if (type == GenieActionType.GLOBAL_BACK) {
-                if (targetId != null || text != null) throw ProviderException("Gemini proposed an invalid Back action.")
-            } else {
-                val target = targetId?.let { allowedTargets[it] }
-                    ?: throw ProviderException("Gemini targeted an element that is not in the focused app.")
-                val compatible = when (type) {
-                    GenieActionType.CLICK -> target.clickable
-                    GenieActionType.TYPE_TEXT -> target.editable
-                    GenieActionType.SCROLL_FORWARD, GenieActionType.SCROLL_BACKWARD -> target.scrollable
-                    else -> false
+            fun readFloat(key: String): Float? = when (val value = rawAction.opt(key)) {
+                JSONObject.NULL -> null
+                is Number -> value.toFloat().takeIf { it.isFinite() && it in 0f..1f }
+                    ?: throw ProviderException("Gemini proposed invalid screen coordinates.")
+                else -> throw ProviderException("Gemini proposed invalid screen coordinates.")
+            }
+            val x = readFloat("x"); val y = readFloat("y")
+            val endX = readFloat("endX"); val endY = readFloat("endY")
+            val durationMs = when (val value = rawAction.opt("durationMs")) {
+                JSONObject.NULL -> null
+                is Number -> value.toLong().takeIf { value.toDouble() == it.toDouble() && it in 80L..5000L }
+                    ?: throw ProviderException("Gemini proposed an invalid gesture duration.")
+                else -> throw ProviderException("Gemini proposed an invalid gesture duration.")
+            }
+            val appName = when (val value = rawAction.opt("appName")) {
+                JSONObject.NULL -> null
+                is String -> value.takeIf { it.isNotBlank() && it.length <= 100 }
+                    ?: throw ProviderException("Gemini proposed an invalid app name.")
+                else -> throw ProviderException("Gemini proposed an invalid app name.")
+            }
+            when (type) {
+                GenieActionType.GLOBAL_BACK -> if (targetId != null || text != null || x != null || y != null || appName != null)
+                    throw ProviderException("Gemini proposed an invalid Back action.")
+                GenieActionType.TAP_AT, GenieActionType.LONG_PRESS -> {
+                    if (targetId != null || x == null || y == null || endX != null || endY != null || text != null)
+                        throw ProviderException("Gemini proposed an invalid coordinate gesture.")
                 }
-                if (!compatible) throw ProviderException("Gemini proposed an action that does not match its target.")
-                if (type == GenieActionType.TYPE_TEXT) {
-                    if (text.isNullOrBlank() || text.length > MAX_PROPOSED_TEXT) {
-                        throw ProviderException("Gemini proposed invalid text. The session has stopped.")
+                GenieActionType.SWIPE, GenieActionType.DRAG -> {
+                    if (targetId != null || x == null || y == null || endX == null || endY == null || text != null)
+                        throw ProviderException("Gemini proposed an invalid swipe or drag.")
+                }
+                GenieActionType.LAUNCH_APP -> if (targetId != null || appName.isNullOrBlank() || text != null)
+                    throw ProviderException("Gemini proposed an invalid app launch.")
+                else -> {
+                    val target = targetId?.let { allowedTargets[it] }
+                        ?: throw ProviderException("Gemini targeted an element that is not in the focused app.")
+                    val compatible = when (type) {
+                        GenieActionType.CLICK -> target.clickable
+                        GenieActionType.TYPE_TEXT -> target.editable
+                        GenieActionType.SCROLL_FORWARD, GenieActionType.SCROLL_BACKWARD -> target.scrollable
+                        else -> false
                     }
-                } else if (text != null) {
-                    throw ProviderException("Gemini supplied text for an action that does not accept it.")
+                    if (!compatible) throw ProviderException("Gemini proposed an action that does not match its target.")
+                    if (type == GenieActionType.TYPE_TEXT) {
+                        if (text.isNullOrBlank() || text.length > MAX_PROPOSED_TEXT)
+                            throw ProviderException("Gemini proposed invalid text. The session has stopped.")
+                    } else if (text != null) throw ProviderException("Gemini supplied text for an action that does not accept it.")
                 }
             }
-            ProposedAction(type, targetId, text)
+            ProposedAction(type, targetId, text, x, y, endX, endY, durationMs, appName)
         } else {
             if (rawAction != JSONObject.NULL) throw ProviderException("Gemini returned an unexpected action. The session has stopped.")
             null
