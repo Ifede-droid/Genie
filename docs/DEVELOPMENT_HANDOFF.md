@@ -48,6 +48,28 @@ The user approved the proposed Stage 1 movement scope and explicitly added that 
 
 **Next work:** Implement and test the movement controller as part of Stage 1. Do not generate an APK/release without the user's explicit approval.
 
+### 2026-12-27 — Readable observation results and character idle animation
+
+**Type:** User-confirmed implementation request for the next debug test APK.
+
+The user tested the observation build and confirmed the observation feature works, but the captured information is too small/cramped to read. Split-screen is not testable on the user's current phones because they do not provide split-screen mode; do not mark this as a Genie failure.
+
+**Requested observation UI improvements:**
+- Increase text size and spacing for phone readability.
+- Separate captured elements by source app/package.
+- Show each observed window and its element count.
+- Show the total number of captured elements.
+- Keep long results scrollable and avoid clipping.
+- Make the result text selectable where practical.
+
+**Requested character idle animation:**
+- Add natural blinking at varied intervals.
+- Add slow, subtle side-to-side idle movement.
+- Keep the character responsive and tappable; animation must not interfere with manual dragging or controls.
+- Keep animation lightweight for the user's Android device.
+
+**Build scope:** Include these changes in the next debug test APK. Do not merge the draft PR or create a production release without separate explicit approval. Verify CI compilation and APK artifact generation, then request physical-device testing. Split-screen remains unverified on the user's current device, not failed.
+ 
 ## Existing project baseline
 
 - The repository is a private Android project. The user builds with AndroidIDE.
@@ -58,3 +80,21 @@ The user approved the proposed Stage 1 movement scope and explicitly added that 
 - Never generate or publish an APK/release without the user's explicit approval.
 
 For implementation details and current completion checklists, consult `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`, `docs/TESTING.md` and the source code.
+
+
+### 2026-12-27 — Sprite animation and observation-panel corrections
+
+**Type:** User-approved implementation request.
+
+The user confirmed that the current character animation is working and asked for a more detailed character sprite with much more noticeable idle and traversal animation, together with the observation-panel fixes identified from the latest screen recording.
+
+**Implemented on the existing draft PR branch (pending CI/device verification):**
+- Replaced the simple circular mascot drawing with a detailed lightweight vector character sprite: hair silhouette, face, eyes, jacket, shirt, emblem, articulated arms and legs, trousers and shoes.
+- Added more visible idle breathing/sway, gaze movement, varied blinking, and a looping gait while the overlay is traversing.
+- Added automatic short cross-screen repositioning while the overlay service is active; it pauses while the observation panel is open and manual dragging takes priority. Physical-device testing is required to assess comfort and OEM behavior.
+- Increased the floating character drawing area.
+- Changed observation records to carry unique per-window IDs. Element records point to their originating window, and each window stores its own element count. This avoids treating two system windows from the same package as one.
+- Reworked the observation panel to use a compact layout with a scrollable results region, selectable text, clipboard actions and fixed controls. The panel window is focusable to support Android's native text-selection/copy UI.
+- Added regression steps for exact per-window totals, copy/paste, selection, compact scrolling, character motion, manual-drag priority and panel pause.
+
+**Verification still required:** CI compile/build, review the final diff for Kotlin/API issues, then install and test the debug APK on the user's Android device. Confirm the total equals the sum of unique per-window counts, clipboard copy works, panel selection works, and automatic movement feels appropriate. Split-screen remains untestable on the user's current phones. Do not merge PR #1 or publish a release without separate explicit approval.
