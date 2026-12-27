@@ -17,6 +17,8 @@ import com.ifede.genie.core.ObservedWindow
 import com.ifede.genie.core.ScreenElement
 import com.ifede.genie.core.ScreenSnapshot
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class GenieAccessibilityService : AccessibilityService() {
     private val ids = AtomicLong(0L)
@@ -37,6 +39,7 @@ class GenieAccessibilityService : AccessibilityService() {
     private var pendingConfirmation: PendingConfirmation? = null
     @Volatile var lastVerification: ActionResult? = null
         private set
+    @Volatile private var verificationLatch: CountDownLatch? = null
 
     override fun onServiceConnected() { instance = this; automationEnabled = true }
 
@@ -246,6 +249,7 @@ class GenieAccessibilityService : AccessibilityService() {
         pendingConfirmation = null
         lastVerification = ActionResult(ActionResultCode.EXECUTED_PENDING_VERIFICATION,
             "Action started. Genie is checking the screen; it will not automatically retry.")
+        verificationLatch = CountDownLatch(1)
         handler.postDelayed({ verifyAfterAction(action, before) }, VERIFICATION_DELAY_MS)
         return lastVerification!!
     }
@@ -275,9 +279,19 @@ class GenieAccessibilityService : AccessibilityService() {
             else -> changed
         }
         lastVerification = if (verified)
-            ActionResult(ActionResultCode.VERIFIED, "The screen changed as expected. Check the current screen before continuing.")
+            ActionResult(ActionResultCode.VERIFIED, "The screen changed as expected.")
         else ActionResult(ActionResultCode.VERIFICATION_UNCERTAIN, "The action was accepted, but its result could not be confirmed. No retry was made.")
+        verificationLatch?.countDown()
         Toast.makeText(this, lastVerification?.message, Toast.LENGTH_SHORT).show()
+    }
+
+    fun awaitLastVerification(timeoutMs: Long): ActionResult {
+        val latch = verificationLatch
+            ?: return lastVerification ?: ActionResult(ActionResultCode.VERIFICATION_UNCERTAIN, "No verification result is available.")
+        val completed = runCatching { latch.await(timeoutMs, TimeUnit.MILLISECONDS) }.getOrDefault(false)
+        return if (completed) lastVerification
+            ?: ActionResult(ActionResultCode.VERIFICATION_UNCERTAIN, "No verification result is available.")
+        else ActionResult(ActionResultCode.VERIFICATION_UNCERTAIN, "The action was accepted, but verification timed out. No retry was made.")
     }
 
     fun pendingActionSummary(): String {
@@ -343,6 +357,8 @@ class GenieAccessibilityService : AccessibilityService() {
         automationEnabled = false
         cancelPendingConfirmation()
         handler.removeCallbacksAndMessages(null)
+        verificationLatch?.countDown()
+        verificationLatch = null
         clearTargets()
     }
     fun resumeAutomation() { automationEnabled = true }
