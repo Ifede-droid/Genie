@@ -48,7 +48,8 @@ A stage is complete only after its source implementation and repeatable validati
 - [x] Report verified versus uncertain outcomes.
 - [x] Never automatically retry an uncertain action.
 - [x] Keep Stop available in the floating controls.
-- [ ] Add unit and instrumentation tests.
+- [x] Add initial unit tests for schema validation and confirmation policy.
+- [ ] Run unit and instrumentation tests in CI and on-device.
 - [ ] Verify approval flow and Stop behavior on a physical device.
 - [ ] Verify action behavior across supported Android versions.
 
