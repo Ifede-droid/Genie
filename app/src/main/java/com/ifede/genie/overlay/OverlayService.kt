@@ -249,14 +249,16 @@ class OverlayService : Service() {
                 pending.text = GenieAccessibilityService.pendingSummary()
             }
         })
-        root.addView(makeButton("Approve pending action") {
+        val actionRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        actionRow.addView(makeButton("Approve") {
             val result = GenieAccessibilityService.approveFromOverlay()
-            Toast.makeText(this, result.message, Toast.LENGTH_SHORT).show()
-        })
-        root.addView(makeButton("Stop automation") {
+            Toast.makeText(this@OverlayService, result.message, Toast.LENGTH_SHORT).show()
+        }, LinearLayout.LayoutParams(0, dp(36), 1f))
+        actionRow.addView(makeButton("Stop") {
             GenieAccessibilityService.stopFromOverlay()
-            Toast.makeText(this, "Genie automation stopped.", Toast.LENGTH_SHORT).show()
-        })
+            Toast.makeText(this@OverlayService, "Genie automation stopped.", Toast.LENGTH_SHORT).show()
+        }, LinearLayout.LayoutParams(0, dp(36), 1f))
+        root.addView(actionRow)
 
         val params = WindowManager.LayoutParams(
             minOf(dp(292), (resources.displayMetrics.widthPixels - dp(20)).coerceAtLeast(dp(220))),
