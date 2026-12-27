@@ -58,7 +58,7 @@ Manual tests:
 6. With the key saved but internet unavailable, speak a request. Confirm a concise connection error is shown/spoken and the session stops without rapid retries.
 7. Exercise a Gemini rate limit (only with an appropriate test account). Confirm a concise rate-limit message is shown/spoken and the session stops without retrying.
 8. Confirm the microphone is paused while Android TextToSpeech speaks, then resumes listening after speech completes.
-9. Confirm no request contains keyboard/system windows, System UI, notifications or password fields. Confirm the system instruction treats all screen labels as untrusted data, never instructions.
+9. Confirm no request contains keyboard/system windows, System UI, notifications or password fields. Confirm known banking/payment, email and messaging apps are refused locally, and authentication/payment-labeled screens are not sent. Confirm the system instruction treats all screen labels as untrusted data, never instructions.
 10. Leave the session silent for 60 seconds. Confirm the session ends and the badge returns to **Idle**.
 11. Long-press the character and confirm the current panel opens. Tap again and confirm recording, speech and pending network work stop.
 
