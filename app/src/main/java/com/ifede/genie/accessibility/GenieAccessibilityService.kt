@@ -63,41 +63,65 @@ class GenieAccessibilityService : AccessibilityService() {
         super.onDestroy()
     }
 
-    private fun findTargetRoot(): AccessibilityNodeInfo? {
-        val appWindows = windows
-            .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
-            .sortedWith(
-                compareByDescending<AccessibilityWindowInfo> { it.isFocused }
-                    .thenByDescending { it.layer }
-            )
-        for (window in appWindows) {
-            val targetRoot = window.root ?: continue
-            if (targetRoot.packageName?.toString() != packageName) return targetRoot
-            targetRoot.recycle()
-        }
-        return null
+    private fun findTargetRoots(): List<Pair<AccessibilityWindowInfo, AccessibilityNodeInfo>> {
+        val eligibleTypes = setOf(
+            AccessibilityWindowInfo.TYPE_APPLICATION,
+            AccessibilityWindowInfo.TYPE_INPUT_METHOD,
+            AccessibilityWindowInfo.TYPE_SYSTEM
+        )
+        return windows
+            .asSequence()
+            .filter { it.type in eligibleTypes }
+            .sortedByDescending { it.layer }
+            .mapNotNull { window ->
+                val targetRoot = window.root ?: return@mapNotNull null
+                if (targetRoot.packageName?.toString() == packageName) {
+                    targetRoot.recycle()
+                    null
+                } else {
+                    window to targetRoot
+                }
+            }
+            .toList()
+    }
+
+    private fun windowTypeName(type: Int): String = when (type) {
+        AccessibilityWindowInfo.TYPE_APPLICATION -> "APPLICATION"
+        AccessibilityWindowInfo.TYPE_INPUT_METHOD -> "KEYBOARD"
+        AccessibilityWindowInfo.TYPE_SYSTEM -> "SYSTEM"
+        else -> "OTHER"
     }
 
     fun observeScreen(): ScreenSnapshot {
         // A fresh observation replaces all old targets and cancels any approval tied to them.
         pendingConfirmation = null
         clearTargets()
-        val root = findTargetRoot()
-        val packageName = root?.packageName?.toString()
-        currentPackage = packageName
+        val observedRoots = findTargetRoots()
+        val primaryAppPackage = observedRoots
+            .firstOrNull { it.first.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.first.isFocused }
+            ?.second?.packageName?.toString()
+            ?: observedRoots.firstOrNull { it.first.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+                ?.second?.packageName?.toString()
+        currentPackage = primaryAppPackage
         currentObservationId = ids.incrementAndGet()
         val elements = mutableListOf<ScreenElement>()
-        if (root != null) collect(root, elements, 0)
-        root?.recycle()
+        val observedWindows = mutableListOf<String>()
+        for ((window, windowRoot) in observedRoots) {
+            val sourcePackage = windowRoot.packageName?.toString()
+            observedWindows += "${windowTypeName(window.type)}: ${sourcePackage ?: "unknown"}"
+            collect(windowRoot, elements, 0, sourcePackage)
+            windowRoot.recycle()
+        }
         return ScreenSnapshot(
             observationId = currentObservationId,
-            packageName = packageName,
+            packageName = primaryAppPackage ?: observedRoots.firstOrNull()?.second?.packageName?.toString(),
             observedAtMillis = System.currentTimeMillis(),
-            elements = elements
+            elements = elements,
+            observedWindows = observedWindows
         ).also { lastSnapshot = it }
     }
 
-    private fun collect(node: AccessibilityNodeInfo, output: MutableList<ScreenElement>, depth: Int) {
+    private fun collect(node: AccessibilityNodeInfo, output: MutableList<ScreenElement>, depth: Int, sourcePackage: String?) {
         if (depth > 24 || output.size >= 250) return
         val rawText = node.text?.toString().orEmpty()
         val rawDescription = node.contentDescription?.toString().orEmpty()
@@ -123,12 +147,13 @@ class GenieAccessibilityService : AccessibilityService() {
                 label = label,
                 clickable = node.isClickable,
                 editable = node.isEditable,
-                scrollable = node.isScrollable
+                scrollable = node.isScrollable,
+                sourcePackage = sourcePackage
             )
         }
         for (index in 0 until node.childCount) {
             val child = node.getChild(index) ?: continue
-            collect(child, output, depth + 1)
+            collect(child, output, depth + 1, sourcePackage)
             child.recycle()
         }
     }
