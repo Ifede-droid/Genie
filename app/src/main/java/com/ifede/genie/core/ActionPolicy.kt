@@ -14,7 +14,7 @@ object ActionPolicy {
                 "authentication", "security code", "card number", "cvv", "cvc",
                 "account number", "bank", "payment"
             )
-            return sensitiveTerms.any { term -> label.contains(term) }
+            return label.isBlank() || sensitiveTerms.any { term -> label.contains(term) }
         }
         if (action.type != GenieActionType.CLICK) return false
         // Unknown/unlabelled clickable controls and high-impact controls require approval.
