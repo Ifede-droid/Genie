@@ -59,9 +59,10 @@ class OverlayService : Service() {
         startForeground(41, notification)
     }
 
+    @Suppress("DEPRECATION")
     private fun overlayType(): Int =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-        else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE
+        else WindowManager.LayoutParams.TYPE_PHONE
 
     private fun showBubble() {
         val view = TextView(this).apply {
