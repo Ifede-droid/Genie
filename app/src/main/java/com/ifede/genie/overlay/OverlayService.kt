@@ -30,6 +30,9 @@ import com.ifede.genie.accessibility.GenieAccessibilityService
 import com.ifede.genie.ai.ProposedAction
 import com.ifede.genie.ai.ReasoningReply
 import com.ifede.genie.core.ScreenSnapshot
+import com.ifede.genie.core.GenieAction
+import com.ifede.genie.core.ActionResult
+import com.ifede.genie.core.ActionResultCode
 import com.ifede.genie.speech.VoiceSessionController
 import com.ifede.genie.speech.ScreenSnapshotProvider
 import java.util.concurrent.CountDownLatch
@@ -95,9 +98,31 @@ class OverlayService : Service() {
                 updatePanelVoiceStatus()
             }
 
-            override fun onReply(reply: ReasoningReply) {
+            override fun onReply(reply: ReasoningReply, snapshot: ScreenSnapshot) {
                 latestVoiceMessage = reply.say
-                latestProposal = reply.action?.let(::formatProposal).orEmpty()
+                latestProposal = ""
+                if (reply.action != null) {
+                    val service = GenieAccessibilityService.current()
+                    val result = if (service == null) {
+                        ActionResult(ActionResultCode.SERVICE_UNAVAILABLE, "Accessibility service is unavailable.")
+                    } else {
+                        service.execute(GenieAction(
+                            type = reply.action.type,
+                            targetId = reply.action.targetId,
+                            text = reply.action.text,
+                            observationId = snapshot.observationId,
+                            expectedPackage = snapshot.packageName
+                        ))
+                    }
+                    latestProposal = result.message
+                    if (result.code == ActionResultCode.CONFIRMATION_REQUIRED) {
+                        latestVoiceMessage = "This action needs your on-screen approval."
+                    } else if (result.code == ActionResultCode.EXECUTED_PENDING_VERIFICATION) {
+                        latestVoiceMessage = "Action sent. Genie is checking the screen."
+                    } else {
+                        latestVoiceMessage = result.message
+                    }
+                }
                 updatePanelVoiceStatus()
             }
 
