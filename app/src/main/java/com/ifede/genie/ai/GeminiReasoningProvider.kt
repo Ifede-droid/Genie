@@ -123,8 +123,6 @@ class GeminiReasoningProvider : ReasoningProvider {
                             .put("mimeType", "APPLICATION_JSON")
                             .put("schema", responseSchema())
                     ))
-                    .put("temperature", 0.2)
-                    .put("maxOutputTokens", 320)
             )
     }
 
