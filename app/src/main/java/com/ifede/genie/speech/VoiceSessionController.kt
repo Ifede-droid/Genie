@@ -136,10 +136,11 @@ class VoiceSessionController(
     private fun captureLoop(session: Session) {
         var recorder: AudioRecord? = null
         try {
-            recorder = createRecorder()
-            session.recorder = recorder
-            recorder.startRecording()
-            val sampleRate = recorder.sampleRate
+            val activeRecorder = createRecorder()
+            recorder = activeRecorder
+            session.recorder = activeRecorder
+            activeRecorder.startRecording()
+            val sampleRate = activeRecorder.sampleRate
             val readBuffer = ShortArray(max(1024, sampleRate / 10))
             var clip = ByteArrayOutputStream()
             var clipStartedAt = 0L
@@ -151,17 +152,17 @@ class VoiceSessionController(
 
             while (session.active.get() && currentSession?.id == session.id) {
                 if (session.speaking || session.thinking) {
-                    if (recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) recorder.stop()
+                    if (activeRecorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) activeRecorder.stop()
                     Thread.sleep(70L)
                     continue
                 }
-                if (recorder.recordingState != AudioRecord.RECORDSTATE_RECORDING) recorder.startRecording()
+                if (activeRecorder.recordingState != AudioRecord.RECORDSTATE_RECORDING) activeRecorder.startRecording()
                 if (System.currentTimeMillis() - session.lastSpeechAt >= SESSION_IDLE_MS && !speechStarted) {
                     finishForIdle(session)
                     break
                 }
 
-                val count = recorder.read(readBuffer, 0, readBuffer.size, AudioRecord.READ_BLOCKING)
+                val count = activeRecorder.read(readBuffer, 0, readBuffer.size, AudioRecord.READ_BLOCKING)
                 if (count <= 0) {
                     if (count == AudioRecord.ERROR_DEAD_OBJECT) throw IOException("Microphone became unavailable.")
                     continue
@@ -188,7 +189,7 @@ class VoiceSessionController(
                         val pcm = clip.toByteArray()
                         if (pcm.isNotEmpty()) {
                             session.thinking = true
-                            if (recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) recorder.stop()
+                            if (activeRecorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) activeRecorder.stop()
                             notifyState(session, "Thinking")
                             processClip(session, pcm, sampleRate)
                         }
