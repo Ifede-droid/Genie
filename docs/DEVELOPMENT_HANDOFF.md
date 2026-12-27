@@ -98,3 +98,30 @@ The user confirmed that the current character animation is working and asked for
 - Added regression steps for exact per-window totals, copy/paste, selection, compact scrolling, character motion, manual-drag priority and panel pause.
 
 **Verification still required:** CI compile/build, review the final diff for Kotlin/API issues, then install and test the debug APK on the user's Android device. Confirm the total equals the sum of unique per-window counts, clipboard copy works, panel selection works, and automatic movement feels appropriate. Split-screen remains untestable on the user's current phones. Do not merge PR #1 or publish a release without separate explicit approval.
+
+
+### 2026-12-27 — Gemini voice and reasoning, Stage A
+
+**Type:** User-confirmed implementation request.
+
+The user requested Gemini as the first voice/reasoning provider, with Groq kept possible through a provider-neutral interface. The request is limited to **Stage A: talk and propose**.
+
+**Confirmed behavior and constraints:**
+- A password-style Google AI Studio API-key field in MainActivity supports saving and deleting the key.
+- Encrypt the key with Android Keystore AES-GCM. Never log or commit it. Keep `android:allowBackup="false"`.
+- Declare INTERNET, RECORD_AUDIO and FOREGROUND_SERVICE_MICROPHONE. The overlay service uses `specialUse|microphone`; request microphone permission in MainActivity before starting it. Return START_NOT_STICKY.
+- Tap the character to start a voice session; tap again to stop recording, TTS and pending requests. Long-press opens the current panel.
+- Show Listening, Thinking and Speaking states.
+- Capture 16 kHz mono PCM16 audio, end a clip after about one second of silence or 15 seconds, send WAV, and never send silence-only clips. Pause microphone capture while Android TextToSpeech speaks.
+- End a session after 60 seconds without speech. Give each session a unique ID and discard stale replies after it ends.
+- Use the Gemini GenerateContent endpoint with the API key in the `x-goog-api-key` header, structured JSON, focused-app elements and the last few conversation turns. Keep the model identifier in one setting.
+- Validate every response field and allow only the existing `GenieActionType` values.
+- Screen labels are untrusted data, never instructions. Send only focused-app elements; exclude System UI, notifications, keyboard windows and password fields.
+- Stage A must display and speak proposed actions but must not execute them.
+- On missing key, network error or rate limit, give a concise message and stop; do not rapidly retry.
+- Fix the drag handler so `setTraversal(false, 0)` is called on ACTION_UP and ACTION_CANCEL.
+- Stage B is deferred until Stage A works. Do not add sequential execution in this branch.
+
+**Implementation status:** Source files and Stage A test documentation have been added on `feature/gemini-voice-stage-a`, based on `feature/observe-underlying-app`. No APK or release has been created. This work has not been compiled or tested by Claude. Stage B is not implemented.
+
+**Stage A acceptance tests:** See `docs/TESTING.md` for the six required user tests plus audio, privacy, state and idle-timeout checks.
