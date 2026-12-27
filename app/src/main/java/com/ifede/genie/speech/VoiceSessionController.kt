@@ -30,6 +30,9 @@ import java.util.UUID
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeoutException
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.max
@@ -295,11 +298,25 @@ class VoiceSessionController(
             session.cancellation.throwIfCancelled()
             val snapshot = ScreenSnapshotProvider.current()
                 ?: throw ProviderException("Genie could not read the focused app.")
-            val reply = provider.reason(
-                session.apiKey,
-                ReasoningRequest(wav, snapshot, session.history.toList()),
-                session.cancellation
-            )
+            // Run the provider call separately so a blocked HTTP/provider operation cannot
+            // hold the microphone capture loop in Thinking forever.
+            val request = FutureTask {
+                provider.reason(
+                    session.apiKey,
+                    ReasoningRequest(wav, snapshot, session.history.toList()),
+                    session.cancellation
+                )
+            }
+            executor.execute(request)
+            val reply = try {
+                request.get(GEMINI_OPERATION_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            } catch (timeout: TimeoutException) {
+                session.cancellation.abortCurrentRequest()
+                request.cancel(true)
+                throw IOException("Gemini did not respond within the time limit. Genie is still listening; try again.")
+            } catch (wrapped: ExecutionException) {
+                throw (wrapped.cause ?: wrapped)
+            }
             if (!isCurrent(session)) return
             session.consecutiveFailures = 0
             if (reply.heard.isBlank()) {
@@ -581,6 +598,7 @@ class VoiceSessionController(
         private const val PRE_ROLL_MS = 300L
         private const val MAX_CONSECUTIVE_FAILURES = 3
         private const val CALLBACK_TIMEOUT_MS = 5_000L
+        private const val GEMINI_OPERATION_TIMEOUT_MS = 30_000L
         private const val VERIFICATION_WAIT_MS = 2_500L
         private const val SPEECH_WATCHDOG_MS = 12_000L
         private const val ERROR_UTTERANCE = "genie-error"
