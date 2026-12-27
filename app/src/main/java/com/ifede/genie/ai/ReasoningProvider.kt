@@ -61,7 +61,7 @@ internal fun ScreenSnapshot.focusedAppElements(): List<ScreenElement> {
     if (focusedWindows.isEmpty()) return emptyList()
     return elements.filter { element ->
         element.sourcePackage == focusedPackage &&
-            element.sourceWindowId in focusedWindows &&
+            element.sourceWindowId != null && element.sourceWindowId in focusedWindows &&
             element.label != "••••••" &&
             element.label.isNotBlank()
     }
