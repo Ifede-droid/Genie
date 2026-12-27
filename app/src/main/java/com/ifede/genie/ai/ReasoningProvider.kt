@@ -82,8 +82,10 @@ internal fun String.isSensitiveAppPackage(): Boolean {
         "bamboo", "risevest", "binance", "coinbase", "trustwallet", "metamask",
         "whatsapp", "telegram", "signal", "messenger", "facebook.orca",
         "instagram", "snapchat", "discord", "viber", "kakao", "linecorp",
-        "messages", "messaging", "sms", "gmail", "outlook", "protonmail",
-        "yahoo.mail", "com.slack", "com.microsoft.teams", "linkedin"
+        "messages", "messaging", "sms", "gmail", "com.google.android.gm",
+        "email", "mail", "outlook", "protonmail", "yahoo.mail", "chat",
+        "twitter", "tiktok", "com.google.android.apps.nbu.paisa", "googlepay",
+        "com.slack", "com.microsoft.teams", "linkedin", "facebook"
     )
     return markers.any { marker -> contains(marker, ignoreCase = true) }
 }
