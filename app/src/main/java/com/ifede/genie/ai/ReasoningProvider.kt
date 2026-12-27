@@ -1,0 +1,68 @@
+package com.ifede.genie.ai
+
+import com.ifede.genie.core.ScreenElement
+import com.ifede.genie.core.ScreenSnapshot
+import java.net.HttpURLConnection
+
+data class ConversationTurn(val user: String, val assistant: String)
+
+data class ProposedAction(
+    val type: String,
+    val targetId: Int?,
+    val text: String?
+)
+
+data class ReasoningReply(
+    val heard: String,
+    val kind: String,
+    val say: String,
+    val action: ProposedAction?
+)
+
+data class ReasoningRequest(
+    val audioWav: ByteArray,
+    val snapshot: ScreenSnapshot,
+    val history: List<ConversationTurn>
+)
+
+interface ReasoningProvider {
+    @Throws(Exception::class)
+    fun reason(apiKey: String, request: ReasoningRequest, cancellation: RequestCancellation): ReasoningReply
+}
+
+/** Cancellation is session-scoped and also disconnects an in-flight HTTP request. */
+class RequestCancellation {
+    @Volatile private var cancelled = false
+    @Volatile private var connection: HttpURLConnection? = null
+
+    fun isCancelled(): Boolean = cancelled
+
+    fun attach(value: HttpURLConnection?) {
+        connection = value
+        if (cancelled) value?.disconnect()
+    }
+
+    fun cancel() {
+        cancelled = true
+        connection?.disconnect()
+    }
+
+    fun throwIfCancelled() {
+        if (cancelled) throw InterruptedException("Request cancelled")
+    }
+}
+
+internal fun ScreenSnapshot.focusedAppElements(): List<ScreenElement> {
+    val focusedPackage = packageName ?: return emptyList()
+    val focusedWindows = observedWindows
+        .filter { it.type == "APPLICATION" && it.packageName == focusedPackage }
+        .map { it.windowId }
+        .toSet()
+    if (focusedWindows.isEmpty()) return emptyList()
+    return elements.filter { element ->
+        element.sourcePackage == focusedPackage &&
+            element.sourceWindowId in focusedWindows &&
+            element.label != "••••••" &&
+            element.label.isNotBlank()
+    }
+}
