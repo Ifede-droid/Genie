@@ -21,7 +21,7 @@
 
 1. Enable Genie screen observation in Android Accessibility settings.
 2. Open a simple settings or demo screen.
-3. Return to Genie and choose Observe current screen.
+3. With that screen still open, tap the Genie bubble and choose Observe current screen.
 4. Confirm visible elements receive temporary numbered IDs.
 5. Confirm password fields display only a mask.
 6. Change the underlying app or screen, then verify old numbered targets are rejected.
