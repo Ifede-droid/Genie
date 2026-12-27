@@ -5,8 +5,6 @@ import com.ifede.genie.core.GenieActionType
 import com.ifede.genie.core.ScreenElement
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.BufferedReader
-import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -44,9 +42,6 @@ class GeminiReasoningProvider : ReasoningProvider {
             if (code == 429) throw RateLimitException()
             if (code == 401 || code == 403) throw ProviderException("Gemini rejected the API key. Check the saved key.")
             if (code !in 200..299) {
-                val detail = runCatching {
-                    connection.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
-                }.getOrDefault("")
                 throw ProviderException(
                     if (code >= 500) "Gemini is temporarily unavailable. The session has stopped."
                     else "Gemini request failed (HTTP $code). The session has stopped."
@@ -134,9 +129,10 @@ class GeminiReasoningProvider : ReasoningProvider {
         val string = JSONObject().put("type", "STRING")
         val nullableString = JSONObject().put("type", "STRING").put("nullable", true)
         val nullableInteger = JSONObject().put("type", "INTEGER").put("nullable", true)
+        val actionTypeNames = JSONArray()
+        GenieActionType.values().forEach { actionTypeNames.put(it.name) }
         val actionProperties = JSONObject()
-            .put("type", JSONObject().put("type", "STRING").put("enum", JSONArray()
-                .put("CLICK").put("TYPE_TEXT").put("SCROLL_FORWARD").put("SCROLL_BACKWARD").put("GLOBAL_BACK")))
+            .put("type", JSONObject().put("type", "STRING").put("enum", actionTypeNames))
             .put("targetId", nullableInteger)
             .put("text", nullableString)
         val actionSchema = JSONObject()
