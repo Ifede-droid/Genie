@@ -9,7 +9,8 @@ object ActionPolicy {
     fun requiresConfirmation(action: GenieAction, targetLabel: String?): Boolean {
         if (action.type != GenieActionType.CLICK) return false
         val label = targetLabel.orEmpty().lowercase()
-        return highImpactTerms.any { term -> label.contains(term) }
+        // Unknown/unlabelled clickable controls are treated cautiously.
+        return label.isBlank() || highImpactTerms.any { term -> label.contains(term) }
     }
 
     fun validate(action: GenieAction): ActionResult? {
