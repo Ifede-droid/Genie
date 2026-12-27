@@ -183,8 +183,10 @@ class GeminiReasoningProvider : ReasoningProvider {
 
     private fun orderModels(models: List<String>): List<String> {
         val filtered = synchronized(modelLock) { models.distinct().filterNot { it in unavailableModels } }
-        val preferred = synchronized(modelLock) { workingModel }
-        return (listOfNotNull(preferred) + filtered.filter { it != preferred }.sortedWith(
+        val preferred = synchronized(modelLock) {
+            workingModel?.takeIf { System.currentTimeMillis() - workingModelAt < PREFERRED_MODEL_RECHECK_MS }
+        }
+        val ordered = filtered.filter { it != preferred }.sortedWith(
             compareBy<String> {
                 when {
                     it == MODEL -> 0
@@ -193,7 +195,8 @@ class GeminiReasoningProvider : ReasoningProvider {
                     else -> 3
                 }
             }.thenByDescending { it }
-        )).distinct().take(MAX_MODEL_ATTEMPTS)
+        )
+        return (listOfNotNull(preferred) + ordered).distinct().take(MAX_MODEL_ATTEMPTS)
     }
 
     private fun markModelUnavailable(model: String) {
@@ -201,7 +204,10 @@ class GeminiReasoningProvider : ReasoningProvider {
     }
 
     private fun rememberWorkingModel(model: String) {
-        synchronized(modelLock) { workingModel = model }
+        synchronized(modelLock) {
+            workingModel = model
+            workingModelAt = System.currentTimeMillis()
+        }
     }
 
     private fun buildRequest(request: ReasoningRequest, elements: List<ScreenElement>): JSONObject {
@@ -370,10 +376,12 @@ class GeminiReasoningProvider : ReasoningProvider {
         private const val MAX_TRANSIENT_ATTEMPTS = 2
         private const val RETRY_BASE_DELAY_MS = 650L
         private const val MAX_MODEL_ATTEMPTS = 6
+        private const val PREFERRED_MODEL_RECHECK_MS = 30 * 60 * 1000L
         private val modelLock = Any()
         @Volatile private var cachedModels: List<String> = emptyList()
         @Volatile private var modelsFetchedAt: Long = 0L
         @Volatile private var workingModel: String? = null
+        @Volatile private var workingModelAt: Long = 0L
         private val unavailableModels = mutableSetOf<String>()
         private val KNOWN_FALLBACK_MODELS = listOf(
             "gemini-2.5-flash",
