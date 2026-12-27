@@ -62,7 +62,7 @@ Manual tests:
 10. Leave the session silent for 60 seconds. Confirm the session ends and the badge returns to **Idle**.
 11. Long-press the character and confirm the current panel opens. Tap again and confirm recording, speech and pending network work stop.
 
-Stage A acceptance:
+Hybrid acceptance:
 - Audio clips are 16 kHz, mono, PCM16 WAV. A clip ends after about one second of silence or at 15 seconds; no silence-only clip is sent.
 - Every voice session has a unique ID. Responses from an ended session are discarded.
 - Gemini actions are validated against the focused app's current eligible element IDs and the existing action-type set.
