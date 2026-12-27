@@ -22,7 +22,7 @@ import com.ifede.genie.accessibility.GenieAccessibilityService
 
 class OverlayService : Service() {
     private lateinit var windowManager: WindowManager
-    private var bubble: TextView? = null
+    private var bubble: GenieCharacterView? = null
     private var panel: LinearLayout? = null
     private var bubbleParams: WindowManager.LayoutParams? = null
     private var panelParams: WindowManager.LayoutParams? = null
@@ -65,14 +65,8 @@ class OverlayService : Service() {
         else WindowManager.LayoutParams.TYPE_PHONE
 
     private fun showBubble() {
-        val view = TextView(this).apply {
-            text = "G"
-            textSize = 21f
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-            setBackgroundColor(Color.rgb(118, 87, 214))
+        val view = GenieCharacterView(this).apply {
             elevation = 12f
-            contentDescription = "Genie floating controls"
             setOnClickListener { togglePanel() }
         }
         val params = WindowManager.LayoutParams(
