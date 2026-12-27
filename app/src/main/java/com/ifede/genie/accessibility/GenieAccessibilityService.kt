@@ -1,6 +1,7 @@
 package com.ifede.genie.accessibility
 
 import android.accessibilityservice.AccessibilityService
+import android.content.Intent
 import android.accessibilityservice.GestureDescription
 import android.graphics.Path
 import android.graphics.Rect
@@ -18,6 +19,7 @@ import com.ifede.genie.core.GenieAction
 import com.ifede.genie.core.GenieActionType
 import com.ifede.genie.core.ObservedWindow
 import com.ifede.genie.core.ScreenElement
+import com.ifede.genie.core.ScreenBounds
 import com.ifede.genie.core.ScreenSnapshot
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.CountDownLatch
@@ -117,8 +119,9 @@ class GenieAccessibilityService : AccessibilityService() {
             observed += ObservedWindow(windowId, windowTypeName(window.type), source, windowElements.size)
             root.recycle()
         }
-        return ScreenSnapshot(currentObservationId, primary, System.currentTimeMillis(), elements, observed)
-            .also { lastSnapshot = it }
+        val metrics = resources.displayMetrics
+        return ScreenSnapshot(currentObservationId, primary, System.currentTimeMillis(), elements, observed,
+            metrics.widthPixels, metrics.heightPixels).also { lastSnapshot = it }
     }
 
     /** Read-only observation for AI context; it must not clear pending approvals or replace action targets. */
@@ -141,7 +144,9 @@ class GenieAccessibilityService : AccessibilityService() {
             observed += ObservedWindow(windowId, windowTypeName(window.type), source, windowElements.size)
             root.recycle()
         }
-        return ScreenSnapshot(observationId, primary, System.currentTimeMillis(), elements, observed)
+        val metrics = resources.displayMetrics
+        return ScreenSnapshot(observationId, primary, System.currentTimeMillis(), elements, observed,
+            metrics.widthPixels, metrics.heightPixels)
     }
 
     private fun collect(
@@ -169,7 +174,8 @@ class GenieAccessibilityService : AccessibilityService() {
                     node.isClickable -> "button"
                     else -> "text"
                 }, label, node.isClickable, node.isEditable, node.isScrollable,
-                sourcePackage, sourceWindowId
+                sourcePackage, sourceWindowId,
+                Rect().also { node.getBoundsInScreen(it) }.let { ScreenBounds(it.left, it.top, it.right, it.bottom) }
             )
         }
         for (i in 0 until node.childCount) {
@@ -232,7 +238,8 @@ class GenieAccessibilityService : AccessibilityService() {
         if (action.expectedPackage != null && action.expectedPackage != currentPackage)
             return ActionResult(ActionResultCode.REJECTED_PACKAGE, "The active app changed.")
         val node = action.targetId?.let { targets[it] }
-        if (action.type != GenieActionType.GLOBAL_BACK && node == null)
+        if (action.type !in setOf(GenieActionType.GLOBAL_BACK, GenieActionType.TAP_AT, GenieActionType.SWIPE,
+                GenieActionType.LONG_PRESS, GenieActionType.DRAG, GenieActionType.LAUNCH_APP) && node == null)
             return ActionResult(ActionResultCode.REJECTED_TARGET, "That target is no longer available.")
         if (action.type == GenieActionType.TYPE_TEXT && node?.isPassword == true)
             return ActionResult(ActionResultCode.REJECTED_INPUT, "Genie will not enter text into password fields.")
@@ -272,6 +279,49 @@ class GenieAccessibilityService : AccessibilityService() {
             (node.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) || swipeWithin(node, true))
         GenieActionType.SCROLL_BACKWARD -> node?.isScrollable == true &&
             (node.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD) || swipeWithin(node, false))
+        GenieActionType.TAP_AT -> dispatchNormalizedGesture(action.x!!, action.y!!, action.x!!, action.y!!, 90L)
+        GenieActionType.LONG_PRESS -> dispatchNormalizedGesture(action.x!!, action.y!!, action.x!!, action.y!!, action.durationMs ?: 900L)
+        GenieActionType.SWIPE -> dispatchNormalizedGesture(action.x!!, action.y!!, action.endX!!, action.endY!!, action.durationMs ?: 350L)
+        GenieActionType.DRAG -> dispatchNormalizedGesture(action.x!!, action.y!!, action.endX!!, action.endY!!, action.durationMs ?: 700L)
+        GenieActionType.LAUNCH_APP -> launchInstalledApp(action.appName!!)
+    }
+
+    private fun dispatchNormalizedGesture(x: Float, y: Float, endX: Float, endY: Float, duration: Long): Boolean {
+        val metrics = resources.displayMetrics
+        val width = metrics.widthPixels
+        val height = metrics.heightPixels
+        if (width <= 0 || height <= 0) return false
+        val startX = x * width
+        val startY = y * height
+        val finishX = endX * width
+        val finishY = endY * height
+        val statusId = resources.getIdentifier("status_bar_height", "dimen", "android")
+        val navId = resources.getIdentifier("navigation_bar_height", "dimen", "android")
+        val statusBar = if (statusId > 0) resources.getDimensionPixelSize(statusId) else 0
+        val navBar = if (navId > 0) resources.getDimensionPixelSize(navId) else 0
+        if (startX !in 1f..(width - 1).toFloat() || finishX !in 1f..(width - 1).toFloat() ||
+            startY < statusBar || finishY < statusBar || startY > height - navBar || finishY > height - navBar) return false
+        val path = Path().apply { moveTo(startX, startY); lineTo(finishX, finishY) }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0L, duration.coerceIn(80L, 5000L))).build()
+        return dispatchGesture(gesture, object : GestureResultCallback() {
+            override fun onCompleted(gestureDescription: GestureDescription?) = Unit
+            override fun onCancelled(gestureDescription: GestureDescription?) {
+                lastVerification = ActionResult(ActionResultCode.VERIFICATION_UNCERTAIN, "Android cancelled the gesture. Genie did not retry it.")
+                verificationLatch?.countDown()
+            }
+        }, handler)
+    }
+
+    private fun launchInstalledApp(requestedName: String): Boolean {
+        val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val matches = packageManager.queryIntentActivities(launcher, 0).filter {
+            it.loadLabel(packageManager).toString().equals(requestedName.trim(), ignoreCase = true)
+        }
+        if (matches.size != 1) return false
+        val launch = packageManager.getLaunchIntentForPackage(matches.single().activityInfo.packageName) ?: return false
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return runCatching { startActivity(launch); true }.getOrDefault(false)
     }
 
     /**
@@ -317,6 +367,8 @@ class GenieAccessibilityService : AccessibilityService() {
             before.elements.map { it.role to it.label } != after.elements.map { it.role to it.label })
         val verified = when (action.type) {
             GenieActionType.TYPE_TEXT -> after.elements.any { it.label == action.text || it.label.contains(action.text.orEmpty()) }
+            GenieActionType.LAUNCH_APP -> after.packageName != before?.packageName
+            GenieActionType.TAP_AT, GenieActionType.SWIPE, GenieActionType.LONG_PRESS, GenieActionType.DRAG -> changed
             else -> changed
         }
         lastVerification = if (verified)
@@ -366,7 +418,10 @@ class GenieAccessibilityService : AccessibilityService() {
             pendingConfirmation = null
             return ActionResult(ActionResultCode.REJECTED_PACKAGE, "The original app is no longer active. Genie did not act.")
         }
-        val updated = if (pending.action.type == GenieActionType.GLOBAL_BACK) {
+        val coordinateAction = pending.action.type in setOf(GenieActionType.TAP_AT, GenieActionType.SWIPE,
+            GenieActionType.LONG_PRESS, GenieActionType.DRAG)
+        val updated = if (pending.action.type == GenieActionType.GLOBAL_BACK || coordinateAction ||
+            pending.action.type == GenieActionType.LAUNCH_APP) {
             pending.action.copy(observationId = fresh.observationId, expectedPackage = fresh.packageName)
         } else {
             val matches = fresh.elements.filter { element ->
@@ -376,7 +431,8 @@ class GenieAccessibilityService : AccessibilityService() {
                         GenieActionType.CLICK -> element.clickable
                         GenieActionType.TYPE_TEXT -> element.editable
                         GenieActionType.SCROLL_FORWARD, GenieActionType.SCROLL_BACKWARD -> element.scrollable
-                        GenieActionType.GLOBAL_BACK -> false
+                        GenieActionType.GLOBAL_BACK, GenieActionType.TAP_AT, GenieActionType.SWIPE,
+                        GenieActionType.LONG_PRESS, GenieActionType.DRAG, GenieActionType.LAUNCH_APP -> false
                     }
             }
             if (matches.size != 1) {
