@@ -54,3 +54,16 @@
 3. Use split screen with two apps visible. Observe and confirm both application windows are listed when both are reported by Android.
 4. Confirm password fields remain masked in every observed window.
 5. Repeat with a modal/system surface. Note that Android only exposes windows considered interactive to the accessibility service; some visual content may not have readable accessibility nodes.
+
+
+## Latest observation and character regression checks
+1. Observe a browser with the keyboard open. Confirm each window has its own stable ID and per-window count.
+2. Add the displayed per-window counts manually; confirm they equal the total captured element count exactly.
+3. Confirm duplicate windows from the same package remain separate entries.
+4. Use **Copy all** and **Copy window**. Paste into a safe notes field and verify the complete expected text is present.
+5. Long-press/select text in the result area. Confirm Android selection handles and the Copy action are available.
+6. Scroll the results without moving the header or action controls. Confirm the panel remains compact and the header does not clip.
+7. Confirm Genie remains visible above another app and the character has clear breathing, head/eye movement, blinking and arm/leg motion while idle.
+8. Watch an automatic traversal and manually drag during/after it. Confirm traversal stops immediately for manual movement, movement stays within screen bounds, and taps still open the panel.
+9. Confirm opening the panel pauses automatic traversal and closing it allows traversal to resume.
+10. Repeat portrait and landscape. Split-screen remains untestable on devices without split-screen support.
