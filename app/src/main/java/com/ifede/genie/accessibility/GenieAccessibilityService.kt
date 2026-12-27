@@ -63,6 +63,8 @@ class GenieAccessibilityService : AccessibilityService() {
     }
 
     fun observeScreen(): ScreenSnapshot {
+        // A fresh observation replaces all old targets and cancels any approval tied to them.
+        pendingConfirmation = null
         clearTargets()
         val root = rootInActiveWindow
         val packageName = root?.packageName?.toString()
