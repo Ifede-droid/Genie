@@ -113,6 +113,7 @@ class VoiceSessionController(
     fun isActive(): Boolean = currentSession?.active?.get() == true
 
     private fun startSession() {
+        mainHandler.post { tts.stop() }
         val apiKey = keyStore.read()
         if (apiKey.isNullOrBlank()) {
             announceError("No Gemini API key saved. Open Genie and save your Google AI Studio key.")
@@ -267,6 +268,7 @@ class VoiceSessionController(
 
     private fun announceError(message: String) {
         mainHandler.post {
+            listener.onState("Error")
             listener.onError(message)
             if (ttsReady.get()) {
                 tts.speak(message, TextToSpeech.QUEUE_FLUSH, null, ERROR_UTTERANCE)
@@ -284,6 +286,7 @@ class VoiceSessionController(
         mainHandler.post {
             if (currentSession?.id == session.id) {
                 currentSession = null
+                listener.onState("Error")
                 listener.onError(message)
                 if (ttsReady.get()) tts.speak(message, TextToSpeech.QUEUE_FLUSH, null, ERROR_UTTERANCE)
                 else listener.onState("Idle")
@@ -296,10 +299,11 @@ class VoiceSessionController(
         if (!session.active.getAndSet(false)) return
         session.cancellation.cancel()
         runCatching { session.recorder?.stop() }
+        if (Looper.myLooper() == Looper.getMainLooper()) tts.stop()
+        else mainHandler.post { tts.stop() }
         mainHandler.post {
             if (currentSession?.id == session.id) {
                 currentSession = null
-                tts.stop()
                 listener.onState("Idle")
                 if (message != null) listener.onError(message)
             }
