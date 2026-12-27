@@ -467,6 +467,7 @@ class OverlayService : Service() {
         val actionRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         actionRow.addView(makeButton("Approve") {
             val result = GenieAccessibilityService.approveFromOverlay()
+            voiceController?.handleApprovedAction(result)
             latestVoiceMessage = result.message
             latestProposal = ""
             updatePanelVoiceStatus()
@@ -474,6 +475,7 @@ class OverlayService : Service() {
         }, LinearLayout.LayoutParams(0, dp(36), 1f))
         actionRow.addView(makeButton("Cancel approval") {
             GenieAccessibilityService.current()?.cancelPendingConfirmation()
+            voiceController?.announceStatus("Pending approval cancelled. Genie did not act.")
             latestVoiceMessage = "Pending approval cancelled. Genie did not act."
             latestProposal = ""
             updatePanelVoiceStatus()
