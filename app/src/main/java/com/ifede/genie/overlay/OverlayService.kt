@@ -115,11 +115,15 @@ class OverlayService : Service() {
                     val fresh = service.observeScreen()
                     if (fresh.packageName != snapshot.packageName) {
                         ActionResult(ActionResultCode.REJECTED_PACKAGE, "The active app changed while Genie was reasoning. Genie did not act.")
-                    } else if (reply.action.type == GenieActionType.GLOBAL_BACK) {
+                    } else if (reply.action.type in setOf(GenieActionType.GLOBAL_BACK, GenieActionType.TAP_AT,
+                            GenieActionType.SWIPE, GenieActionType.LONG_PRESS, GenieActionType.DRAG, GenieActionType.LAUNCH_APP)) {
                         service.execute(GenieAction(
                             type = reply.action.type,
                             observationId = fresh.observationId,
-                            expectedPackage = fresh.packageName
+                            expectedPackage = fresh.packageName,
+                            x = reply.action.x, y = reply.action.y,
+                            endX = reply.action.endX, endY = reply.action.endY,
+                            durationMs = reply.action.durationMs, appName = reply.action.appName
                         ))
                     } else {
                         val oldTarget = snapshot.elements.firstOrNull { it.id == reply.action.targetId }
@@ -131,7 +135,8 @@ class OverlayService : Service() {
                                     GenieActionType.CLICK -> candidate.clickable
                                     GenieActionType.TYPE_TEXT -> candidate.editable
                                     GenieActionType.SCROLL_FORWARD, GenieActionType.SCROLL_BACKWARD -> candidate.scrollable
-                                    GenieActionType.GLOBAL_BACK -> false
+                                    GenieActionType.GLOBAL_BACK, GenieActionType.TAP_AT, GenieActionType.SWIPE,
+                                    GenieActionType.LONG_PRESS, GenieActionType.DRAG, GenieActionType.LAUNCH_APP -> false
                                 }
                         }
                         if (matches.size != 1) {
