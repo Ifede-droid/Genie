@@ -16,6 +16,13 @@ class GeminiReasoningProvider : ReasoningProvider {
         cancellation: RequestCancellation
     ): ReasoningReply {
         cancellation.throwIfCancelled()
+        val focusedPackage = request.snapshot.packageName.orEmpty()
+        if (focusedPackage.contains("systemui", ignoreCase = true) ||
+            focusedPackage.contains("permissioncontroller", ignoreCase = true) ||
+            focusedPackage.startsWith("com.android.inputmethod") ||
+            focusedPackage.startsWith("com.google.android.inputmethod")) {
+            throw ProviderException("Genie will not send System UI or keyboard content to Gemini.")
+        }
         val visibleElements = request.snapshot.focusedAppElements()
         val allowedTargets = visibleElements.associateBy { it.id }
         val body = buildRequest(request, visibleElements)
@@ -155,6 +162,7 @@ class GeminiReasoningProvider : ReasoningProvider {
     private fun validateReply(json: JSONObject, allowedTargets: Map<Int, ScreenElement>): ReasoningReply {
         requireExactKeys(json, setOf("heard", "kind", "say", "action"))
         val heard = requiredString(json, "heard", 500)
+        if (heard.isBlank()) throw ProviderException("Gemini could not identify the spoken request.")
         val kind = requiredString(json, "kind", 16)
         if (kind !in setOf("reply", "action", "ask", "done")) {
             throw ProviderException("Gemini returned an unsupported response type. The session has stopped.")
