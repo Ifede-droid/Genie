@@ -102,10 +102,9 @@ class OverlayService : Service() {
             override fun onReply(reply: ReasoningReply, snapshot: ScreenSnapshot): ActionResult? {
                 latestVoiceMessage = reply.say
                 latestProposal = ""
-                var actionResult: ActionResult? = null
                 if (reply.action != null) {
                     val service = GenieAccessibilityService.current()
-                    actionResult = if (service == null) {
+                    val actionResult: ActionResult = if (service == null) {
                         ActionResult(ActionResultCode.SERVICE_UNAVAILABLE, "Accessibility service is unavailable.")
                     } else {
                         // Re-observe immediately before acting; never use the reasoning snapshot as a live target.
@@ -161,7 +160,10 @@ class OverlayService : Service() {
                     }
                 }
                 updatePanelVoiceStatus()
-                return actionResult
+                    return actionResult
+                }
+                updatePanelVoiceStatus()
+                return null
             }
 
             override fun awaitActionResult(timeoutMs: Long): ActionResult? {
