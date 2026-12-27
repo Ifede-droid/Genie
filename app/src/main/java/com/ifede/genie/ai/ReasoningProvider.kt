@@ -13,7 +13,13 @@ data class ConversationTurn(val user: String, val assistant: String)
 data class ProposedAction(
     val type: GenieActionType,
     val targetId: Int?,
-    val text: String?
+    val text: String?,
+    val x: Float? = null,
+    val y: Float? = null,
+    val endX: Float? = null,
+    val endY: Float? = null,
+    val durationMs: Long? = null,
+    val appName: String? = null
 )
 
 data class ReasoningReply(
