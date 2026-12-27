@@ -34,7 +34,22 @@ class GenieAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        // Observation is on-demand. Events never transmit screen content.
+        // Underlying-app changes invalidate numbered targets. Genie overlay events
+        // are ignored so approval can be tapped without invalidating the pending action.
+        val eventPackage = event?.packageName?.toString() ?: return
+        if (eventPackage == packageName) return
+        if (currentPackage != null && eventPackage != currentPackage) {
+            invalidateObservation()
+        } else if (eventPackage == currentPackage) {
+            invalidateObservation()
+        }
+    }
+
+    private fun invalidateObservation() {
+        currentObservationId = -1L
+        lastSnapshot = null
+        pendingConfirmation = null
+        clearTargets()
     }
 
     override fun onInterrupt() {
