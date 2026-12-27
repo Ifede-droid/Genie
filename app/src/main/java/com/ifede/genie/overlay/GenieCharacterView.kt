@@ -25,6 +25,7 @@ class GenieCharacterView @JvmOverloads constructor(
     private var blink = 0f
     private var travelling = false
     private var facing = 1
+    private var voiceState = "Idle"
 
     private val idleAnimator = ValueAnimator.ofFloat(0f, (2.0 * PI).toFloat()).apply {
         duration = 4300L
@@ -52,6 +53,12 @@ class GenieCharacterView @JvmOverloads constructor(
     init {
         contentDescription = "Genie animated character. Tap for controls."
         isClickable = true
+    }
+
+    fun setVoiceState(state: String) {
+        voiceState = state
+        contentDescription = "Genie character. Voice state: $voiceState. Tap to start or stop voice; long-press for the panel."
+        invalidate()
     }
 
     fun setTraversal(active: Boolean, direction: Int) {
@@ -197,6 +204,14 @@ class GenieCharacterView @JvmOverloads constructor(
         fill(0xFFFFA45FL); c.drawCircle(65f, 20f, 2.2f, p)
         fill(0xFF9A70FFL); c.drawCircle(31f, 45f, 2f, p)
         c.restoreToCount(bodySave)
+        val stateColor = when (voiceState) {
+            "Listening" -> 0xFF39D98A.toInt()
+            "Thinking" -> 0xFFFFC857.toInt()
+            "Speaking" -> 0xFF62A8FF.toInt()
+            else -> 0xFF9A70FF.toInt()
+        }
+        fill(0xFF211D30L); c.drawCircle(88f, 12f, 6f, p)
+        fill(stateColor.toLong() and 0xFFFFFFFFL); c.drawCircle(88f, 12f, 3.6f, p)
         c.restoreToCount(save)
     }
 }
