@@ -1,5 +1,6 @@
 package com.ifede.genie.ai
 
+import com.ifede.genie.core.GenieActionType
 import com.ifede.genie.core.ScreenElement
 import com.ifede.genie.core.ScreenSnapshot
 import java.net.HttpURLConnection
@@ -7,7 +8,7 @@ import java.net.HttpURLConnection
 data class ConversationTurn(val user: String, val assistant: String)
 
 data class ProposedAction(
-    val type: String,
+    val type: GenieActionType,
     val targetId: Int?,
     val text: String?
 )
