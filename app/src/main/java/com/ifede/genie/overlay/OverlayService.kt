@@ -137,10 +137,15 @@ class OverlayService : Service() {
         }
         layout.addView(pendingDetails)
         val results = TextView(this).apply {
-            textSize = 11f
+            textSize = 14f
             setTextColor(Color.WHITE)
+            setPadding(dp(8), dp(8), dp(8), dp(12))
+            setLineSpacing(dp(3).toFloat(), 1.0f)
+            setTextIsSelectable(true)
         }
         val resultsScroll = ScrollView(this).apply {
+            isFillViewport = false
+            isNestedScrollingEnabled = true
             addView(results)
             visibility = View.GONE
         }
@@ -150,13 +155,40 @@ class OverlayService : Service() {
                 Toast.makeText(this, "Enable Genie screen observation first.", Toast.LENGTH_LONG).show()
             } else {
                 val snapshot = service.observeScreen()
-                val windows = snapshot.observedWindows.joinToString("\n")
-                val lines = snapshot.elements.joinToString("\n") {
-                    "[${it.id}] ${it.sourcePackage ?: "unknown"} • ${it.role}: ${it.label}"
+                val windowLines = snapshot.observedWindows.map { window ->
+                    val sourcePackage = window.substringAfter(": ", "").ifBlank { "unknown" }
+                    val count = snapshot.elements.count { it.sourcePackage == sourcePackage }
+                    "• $window — $count elements"
                 }
-                results.text = "Focused app: ${snapshot.packageName ?: "unknown"}\n" +
-                    "Windows observed:\n${windows.ifBlank { "None" }}\n\n" +
-                    lines.ifBlank { "No readable elements found." }
+                val elementGroups = snapshot.elements.groupBy { it.sourcePackage ?: "unknown" }
+                val detailText = elementGroups.entries.joinToString("\n\n") { (source, elements) ->
+                    buildString {
+                        append(source)
+                        append(" — ")
+                        append(elements.size)
+                        append(" elements")
+                        elements.forEach { element ->
+                            append("\n[")
+                            append(element.id)
+                            append("] ")
+                            append(element.role)
+                            append(": ")
+                            append(element.label.ifBlank { "(unlabelled control)" })
+                        }
+                    }
+                }
+                results.text = buildString {
+                    append("FOCUSED APP\n")
+                    append(snapshot.packageName ?: "Unknown")
+                    append("\n\nWINDOWS OBSERVED (")
+                    append(snapshot.observedWindows.size)
+                    append(")\n")
+                    append(windowLines.ifEmpty { listOf("None reported") }.joinToString("\n"))
+                    append("\n\nTOTAL ELEMENTS CAPTURED: ")
+                    append(snapshot.elements.size)
+                    append("\n\n")
+                    append(detailText.ifBlank { "No readable elements found." })
+                }
                 resultsScroll.visibility = View.VISIBLE
                 // A new observation cancels any pending approval.
                 pendingDetails.text = GenieAccessibilityService.pendingSummary()
@@ -164,7 +196,7 @@ class OverlayService : Service() {
         })
         layout.addView(
             resultsScroll,
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(120))
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(230))
         )
         layout.addView(makeButton("Approve pending action") {
             val result = GenieAccessibilityService.approveFromOverlay()
@@ -182,7 +214,8 @@ class OverlayService : Service() {
         }
         val availableHeight = (resources.displayMetrics.heightPixels - dp(48)).coerceAtLeast(dp(160))
         val params = WindowManager.LayoutParams(
-            dp(230), minOf(dp(420), availableHeight), overlayType(),
+            minOf(dp(300), (resources.displayMetrics.widthPixels - dp(24)).coerceAtLeast(dp(220))),
+            minOf(dp(520), availableHeight), overlayType(),
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
         ).apply {
