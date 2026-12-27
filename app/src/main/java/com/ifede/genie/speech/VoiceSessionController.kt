@@ -229,7 +229,6 @@ class VoiceSessionController(
             if (!isCurrent(session)) return
             session.history += ConversationTurn(reply.heard, reply.say)
             while (session.history.size > MAX_HISTORY_TURNS) session.history.removeAt(0)
-            session.thinking = false
             mainHandler.post {
                 if (isCurrent(session)) listener.onReply(reply)
             }
@@ -249,6 +248,7 @@ class VoiceSessionController(
 
     private fun speakForSession(session: Session, reply: ReasoningReply) {
         session.speaking = true
+        session.thinking = false
         notifyState(session, "Speaking")
         mainHandler.post {
             if (!isCurrent(session)) return@post
