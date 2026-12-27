@@ -105,11 +105,8 @@ internal fun List<ScreenElement>.containsSensitiveField(): Boolean {
         val isSecretInput = (element.editable || element.role == "input") &&
             (label == "••••••" || secretInputMarkers.any(label::contains))
         val showsSensitiveValue = sensitiveDisplayMarkers.any(label::contains) &&
-            Regex("""\\d{3,}""").containsMatchIn(label)
+            Regex("""\d{3,}""").containsMatchIn(label)
         isSecretInput || showsSensitiveValue
     }
 }
 
-
-class ScreenPrivacyException(message: String) : ProviderException(message)
-class InvalidApiKeyException : ProviderException("Gemini rejected the API key. Check the saved key.")
