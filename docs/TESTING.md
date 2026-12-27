@@ -1,0 +1,48 @@
+# Genie testing checklist
+
+## Before testing
+
+- Use JDK 17 and Android SDK platform 35.
+- Open the repository in AndroidIDE or Android Studio and run Gradle sync.
+- Install only a debug build after the user explicitly approves APK generation.
+- Test on a spare device or a non-sensitive app first. Do not test against banking, payment or private-message screens.
+
+## Stage 1 — Floating overlay
+
+1. Launch Genie and deny overlay permission. Confirm the app explains that permission is needed and does not crash.
+2. Grant overlay permission and start Genie.
+3. Confirm the floating bubble appears above another app.
+4. Drag the bubble around the screen and tap it.
+5. Open and close the control panel.
+6. Tap Stop and confirm automation stops and the foreground notification is removed.
+7. Repeat after rotating the device and after returning to Genie from another app.
+
+## Stage 2 — Observation
+
+1. Enable Genie screen observation in Android Accessibility settings.
+2. Open a simple settings or demo screen.
+3. Return to Genie and choose Observe current screen.
+4. Confirm visible elements receive temporary numbered IDs.
+5. Confirm password fields display only a mask.
+6. Change the underlying app or screen, then verify old numbered targets are rejected.
+7. Check behavior on Android 8–10 (accessibility elements only) and Android 11+.
+
+## Stage 3 — Guarded actions
+
+1. Unit-test schema version, missing target, invalid text and unsupported input.
+2. Confirm an action with an old observation ID is rejected.
+3. Confirm an action targeting a missing node is rejected.
+4. Confirm click actions on labels such as Send, Buy, Delete or Publish require approval.
+5. Confirm an unlabeled clickable control also requires approval.
+6. Confirm Stop clears pending approval and prevents further execution.
+7. Confirm text entry only targets an enabled editable field.
+8. Confirm the executor waits a bounded interval, re-observes and reports verified or uncertain.
+9. Confirm uncertain outcomes never trigger automatic retries.
+10. Confirm the user can always stop the overlay from its floating controls.
+
+## Current limitations
+
+- No AI provider is connected; actions can only be proposed by trusted in-app code at this stage.
+- Screenshot observation, gesture-based coordinates, saved routines and speech are not implemented.
+- A changed screen is a conservative verification signal, not proof that every intended semantic outcome occurred.
+- This source has not yet been built or tested on a physical device.
