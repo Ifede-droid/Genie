@@ -15,6 +15,7 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import com.ifede.genie.R
@@ -23,7 +24,7 @@ import com.ifede.genie.accessibility.GenieAccessibilityService
 class OverlayService : Service() {
     private lateinit var windowManager: WindowManager
     private var bubble: GenieCharacterView? = null
-    private var panel: LinearLayout? = null
+    private var panel: View? = null
     private var bubbleParams: WindowManager.LayoutParams? = null
     private var panelParams: WindowManager.LayoutParams? = null
 
@@ -135,6 +136,32 @@ class OverlayService : Service() {
             setPadding(0, dp(4), 0, dp(8))
         }
         layout.addView(pendingDetails)
+        val results = TextView(this).apply {
+            textSize = 11f
+            setTextColor(Color.WHITE)
+        }
+        val resultsScroll = ScrollView(this).apply {
+            addView(results)
+            visibility = View.GONE
+        }
+        layout.addView(makeButton("Observe current screen") {
+            val service = GenieAccessibilityService.current()
+            if (service == null) {
+                Toast.makeText(this, "Enable Genie screen observation first.", Toast.LENGTH_LONG).show()
+            } else {
+                val snapshot = service.observeScreen()
+                val lines = snapshot.elements.joinToString("\n") { "[${it.id}] ${it.role}: ${it.label}" }
+                results.text = "App: ${snapshot.packageName ?: "unknown"}\n" +
+                    lines.ifBlank { "No readable elements found." }
+                resultsScroll.visibility = View.VISIBLE
+                // A new observation cancels any pending approval.
+                pendingDetails.text = GenieAccessibilityService.pendingSummary()
+            }
+        })
+        layout.addView(
+            resultsScroll,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(120))
+        )
         layout.addView(makeButton("Approve pending action") {
             val result = GenieAccessibilityService.approveFromOverlay()
             Toast.makeText(this, result.message, Toast.LENGTH_SHORT).show()
@@ -144,16 +171,23 @@ class OverlayService : Service() {
             Toast.makeText(this, "Genie automation stopped.", Toast.LENGTH_SHORT).show()
         })
         layout.addView(makeButton("Close") { removePanel() })
+        // Keep the controls usable on short screens and in landscape.
+        val panelScroll = ScrollView(this).apply {
+            isFillViewport = true
+            addView(layout)
+        }
+        val availableHeight = (resources.displayMetrics.heightPixels - dp(48)).coerceAtLeast(dp(160))
         val params = WindowManager.LayoutParams(
-            dp(230), WindowManager.LayoutParams.WRAP_CONTENT, overlayType(),
+            dp(230), minOf(dp(420), availableHeight), overlayType(),
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = dp(18); y = dp(245)
+            x = dp(18)
+            y = minOf(dp(245), (availableHeight - height - dp(8)).coerceAtLeast(dp(8)))
         }
-        windowManager.addView(layout, params)
-        panel = layout
+        windowManager.addView(panelScroll, params)
+        panel = panelScroll
         panelParams = params
     }
 
