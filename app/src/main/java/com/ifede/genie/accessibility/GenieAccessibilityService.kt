@@ -260,7 +260,14 @@ class GenieAccessibilityService : AccessibilityService() {
         lastVerification = ActionResult(ActionResultCode.EXECUTED_PENDING_VERIFICATION,
             "Action started. Genie is checking the screen; it will not automatically retry.")
         verificationLatch = CountDownLatch(1)
-        handler.postDelayed({ verifyAfterAction(action, before) }, VERIFICATION_DELAY_MS)
+        val verificationDelay = when (action.type) {
+            GenieActionType.TAP_AT -> 350L
+            GenieActionType.LONG_PRESS, GenieActionType.SWIPE, GenieActionType.DRAG ->
+                (action.durationMs ?: 700L) + 350L
+            GenieActionType.LAUNCH_APP -> 1200L
+            else -> VERIFICATION_DELAY_MS
+        }
+        handler.postDelayed({ verifyAfterAction(action, before) }, verificationDelay)
         return lastVerification!!
     }
 
