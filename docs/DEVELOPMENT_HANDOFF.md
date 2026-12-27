@@ -116,7 +116,7 @@ The user requested Gemini as the first voice/reasoning provider, with Groq kept 
 - End a session after 60 seconds without speech. Give each session a unique ID and discard stale replies after it ends.
 - Use the Gemini GenerateContent endpoint with the API key in the `x-goog-api-key` header, structured JSON, focused-app elements and the last few conversation turns. Keep the model identifier in one setting.
 - Validate every response field and allow only the existing `GenieActionType` values.
-- Screen labels are untrusted data, never instructions. Send only focused-app elements; exclude System UI, notifications, keyboard windows and password fields.
+- Screen labels are untrusted data, never instructions. Send only focused-app elements; exclude System UI, notifications, keyboard windows and password fields. Known financial/payment and messaging/email app packages, plus authentication/payment-labeled screens, are blocked locally.
 - Stage A must display and speak proposed actions but must not execute them.
 - On missing key, network error or rate limit, give a concise message and stop; do not rapidly retry.
 - Fix the drag handler so `setTraversal(false, 0)` is called on ACTION_UP and ACTION_CANCEL.
@@ -124,4 +124,4 @@ The user requested Gemini as the first voice/reasoning provider, with Groq kept 
 
 **Implementation status:** Source files and Stage A test documentation have been added on `feature/gemini-voice-stage-a`, based on `feature/observe-underlying-app`. No APK or release has been created. This work has not been compiled or tested by Claude. Stage B is not implemented.
 
-**Stage A acceptance tests:** See `docs/TESTING.md` for the six required user tests plus audio, privacy, state and idle-timeout checks.
+**Stage A acceptance tests:** See `docs/TESTING.md` for the seven core manual checks (including separate missing-key, network and rate-limit cases), plus audio, privacy, state and idle-timeout checks.
