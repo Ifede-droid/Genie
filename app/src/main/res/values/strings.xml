@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Genie</string>
+    <string name="accessibility_service_name">Genie screen observation</string>
+    <string name="accessibility_service_description">Reads visible interface labels so Genie can describe the current screen. Actions remain controlled by local safety checks.</string>
+</resources>
