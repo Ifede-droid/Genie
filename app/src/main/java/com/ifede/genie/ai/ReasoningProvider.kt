@@ -71,3 +71,32 @@ internal fun ScreenSnapshot.focusedAppElements(): List<ScreenElement> {
             (element.label.isNotBlank() || element.clickable || element.editable || element.scrollable)
     }
 }
+
+
+internal fun String.isSensitiveAppPackage(): Boolean {
+    val markers = listOf(
+        "bank", "wallet", "finance", "payment", "paypal", "paytm", "payoneer",
+        "cashapp", "venmo", "wise", "revolut", "monzo", "opay", "kuda",
+        "moniepoint", "palmpay", "paga", "gtbank", "zenith", "accessbank",
+        "firstbank", "fcmb", "fidelity", "stanbic", "cowrywise", "piggyvest",
+        "bamboo", "risevest", "binance", "coinbase", "trustwallet", "metamask",
+        "whatsapp", "telegram", "signal", "messenger", "facebook.orca",
+        "instagram", "snapchat", "discord", "viber", "kakao", "linecorp",
+        "messages", "messaging", "sms", "gmail", "outlook", "protonmail",
+        "yahoo.mail", "com.slack", "com.microsoft.teams", "linkedin"
+    )
+    return markers.any { marker -> contains(marker, ignoreCase = true) }
+}
+
+internal fun List<ScreenElement>.containsSensitiveField(): Boolean {
+    val markers = listOf(
+        "password", "passcode", "pin code", "one-time code", "one time code",
+        "verification code", "authentication code", "security code", "otp",
+        "cvv", "cvc", "card number", "account number", "routing number",
+        "bank account", "wallet balance"
+    )
+    return any { element ->
+        val label = element.label.lowercase()
+        markers.any { marker -> label.contains(marker) }
+    }
+}
