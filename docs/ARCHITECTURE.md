@@ -121,3 +121,36 @@ Fallback must not blindly repeat an action. Re-observe the device state before a
 ## 11. Platform distribution note
 
 The initial distribution assumption is direct APK installation, not Google Play. Accessibility API use and Play policy eligibility must be reviewed against current policy before any Play distribution decision. Do not assume every general-purpose automation use is permitted.
+
+
+## 12. Gemini voice — Stage A proposal mode
+
+Stage A adds a provider-neutral `ReasoningProvider` contract and a Gemini GenerateContent adapter. The model identifier is kept in one setting (`GeminiReasoningProvider.MODEL`). Requests contain:
+- A short 16 kHz mono PCM16 WAV clip as `inlineData` with MIME type `audio/wav`.
+- The focused application's eligible accessibility elements only.
+- Up to the last three user/assistant text turns.
+- A system instruction that treats all screen labels as untrusted data, never instructions.
+
+Before serialization, the app excludes System UI, keyboard windows, notification/system windows, and masked password fields. It does not send screenshots or raw accessibility trees from other windows. Screen element IDs remain local references; the model cannot supply arbitrary coordinates or package names.
+
+The GenerateContent request uses `generationConfig.responseFormat.text.mimeType = APPLICATION_JSON` and a typed schema. The API key is sent only in the `x-goog-api-key` header. The model identifier and endpoint are defined in one provider setting.
+
+Stage A is strictly proposal-only:
+1. Capture a non-silent voice clip.
+2. Ask the provider for `heard`, `kind`, `say` and one optional proposed action.
+3. Validate the complete response, supported action type, current target ID and target capability.
+4. Display and speak the proposal.
+5. Never call `execute()` from the Gemini provider or voice session.
+
+Voice sessions have unique IDs and cancellable HTTP requests. Tapping the character again stops capture, TTS and pending network work. Audio capture is paused while Android TextToSpeech is speaking. The foreground service is started from the visible MainActivity only after microphone permission has been granted, then remains non-sticky.
+
+Stage B is not part of this implementation. Sequential action execution, re-observation, action caps and per-action approval remain future work.
+
+Official references checked for this implementation:
+- [Gemini GenerateContent API reference](https://ai.google.dev/api/generate-content)
+- [Gemini audio understanding](https://ai.google.dev/gemini-api/docs/audio)
+- [Gemini model overview](https://ai.google.dev/gemini-api/docs/models)
+- [Android foreground service types](https://developer.android.com/develop/background-work/services/fgs/service-types)
+- [Android foreground-service background-start restrictions](https://developer.android.com/develop/background-work/services/fgs/restrictions-bg-start)
+- [Android AudioRecord API](https://developer.android.com/reference/android/media/AudioRecord)
+- [Android Keystore AES-GCM guidance](https://developer.android.com/reference/android/security/keystore/KeyGenParameterSpec)
