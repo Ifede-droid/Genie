@@ -53,6 +53,15 @@ class RequestCancellation {
         if (cancelled) value?.disconnect()
     }
 
+    /** Disconnect only the current HTTP request while keeping the voice session alive. */
+    @Synchronized
+    fun abortCurrentRequest() {
+        deadline?.cancel(false)
+        deadline = null
+        connection?.disconnect()
+        connection = null
+    }
+
     @Synchronized
     fun cancel() {
         cancelled = true
