@@ -4,6 +4,9 @@ import com.ifede.genie.core.GenieActionType
 import com.ifede.genie.core.ScreenElement
 import com.ifede.genie.core.ScreenSnapshot
 import java.net.HttpURLConnection
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
 
 data class ConversationTurn(val user: String, val assistant: String)
 
@@ -35,17 +38,34 @@ interface ReasoningProvider {
 class RequestCancellation {
     @Volatile private var cancelled = false
     @Volatile private var connection: HttpURLConnection? = null
+    @Volatile private var deadline: ScheduledFuture<*>? = null
 
     fun isCancelled(): Boolean = cancelled
 
+    @Synchronized
     fun attach(value: HttpURLConnection?) {
+        deadline?.cancel(false)
+        deadline = null
         connection = value
+        if (value != null && !cancelled) {
+            deadline = timer.schedule({ value.disconnect() }, REQUEST_DEADLINE_MS, TimeUnit.MILLISECONDS)
+        }
         if (cancelled) value?.disconnect()
     }
 
+    @Synchronized
     fun cancel() {
         cancelled = true
+        deadline?.cancel(false)
+        deadline = null
         connection?.disconnect()
+    }
+
+    private companion object {
+        const val REQUEST_DEADLINE_MS = 35_000L
+        val timer = Executors.newSingleThreadScheduledExecutor { task ->
+            Thread(task, "genie-request-deadline").apply { isDaemon = true }
+        }
     }
 
     fun throwIfCancelled() {
