@@ -1,43 +1,56 @@
 # Genie Development Roadmap
 
-The project advances only when the current stage is stable and testable. No APK or release build is to be produced without the user's explicit approval.
+A stage is complete only after its source implementation and repeatable validation pass. Source implementation is present for Stages 1–3, but device validation is still outstanding. No APK or release build is to be produced without the user's explicit approval.
 
 ## Stage 0 — Repository and build foundation
 
 - [x] Create private repository.
-- [x] Record initial product and architecture direction.
-- [ ] Add Android Gradle project skeleton.
+- [x] Record product and architecture direction.
+- [x] Add Android Gradle project skeleton.
 - [ ] Confirm AndroidIDE build compatibility.
-- [ ] Add build and test instructions.
+- [ ] Add/verify Gradle wrapper and build instructions.
+- [ ] Run a clean debug build.
 
 ## Stage 1 — Floating character only
 
-- [ ] Character overlay appears above other apps after permission is granted.
-- [ ] Character can be dragged and its position is restored safely.
-- [ ] Tap opens a compact control surface.
-- [ ] States: idle, thinking, working, waiting for confirmation and stopped.
-- [ ] Floating microphone and Stop controls are present as appropriate.
-- [ ] No screen reading, phone actions or AI integration in this stage.
-- [ ] Handle permission denial, service shutdown and process recreation.
+- [x] Character overlay implementation using TYPE_APPLICATION_OVERLAY.
+- [x] Drag behavior and tap-to-open control panel.
+- [x] Idle/ready presentation.
+- [x] Floating Stop control.
+- [x] Foreground service notification.
+- [ ] Persist and restore bubble position.
+- [ ] Add thinking, working and waiting-for-confirmation animation states.
+- [ ] Verify permission denial, service shutdown and process recreation on-device.
+- [ ] Confirm no overlay leak or crash across app switching.
 
 ## Stage 2 — Screen observation
 
-- [ ] Accessibility service setup and clear user-facing explanation.
-- [ ] Read visible, actionable accessibility elements.
-- [ ] Assign temporary numbered IDs per observation.
-- [ ] Keep bounds and coordinates on-device.
+- [x] Accessibility service setup and user-facing description.
+- [x] Read visible accessibility elements on demand.
+- [x] Assign temporary numbered IDs per observation.
+- [x] Keep target node references and resolution on-device.
+- [x] Invalidate observations when the underlying app changes.
+- [x] Mask password fields in displayed observations.
 - [ ] Add Android 11+ screenshot capability with runtime/API checks.
 - [ ] Explore MediaProjection only as a separately consented fallback.
-- [ ] Filter sensitive content locally.
+- [ ] Add broader sensitive-screen classification before any future remote AI integration.
+- [ ] Test API 26–35 and inaccessible/custom-rendered screens.
 
 ## Stage 3 — Guarded execution
 
-- [ ] Versioned action schema and strict validation.
-- [ ] Resolve targets against the current screen, not stale observations.
-- [ ] Implement a small set of actions, one at a time.
-- [ ] Add bounded waits and post-action verification.
-- [ ] Add confirmation gates for send, buy and delete.
-- [ ] Stop and recover safely after uncertain outcomes.
+- [x] Versioned action schema and strict field validation.
+- [x] Resolve targets against the latest observation and reject stale IDs.
+- [x] Implement click, text entry, scroll forward/backward and global Back.
+- [x] Execute one action at a time.
+- [x] Require approval for send, submit, purchase, payment, delete, transfer, confirm and publish controls.
+- [x] Require approval for unlabeled clickable controls.
+- [x] Add bounded post-action wait and re-observation.
+- [x] Report verified versus uncertain outcomes.
+- [x] Never automatically retry an uncertain action.
+- [x] Keep Stop available in the floating controls.
+- [ ] Add unit and instrumentation tests.
+- [ ] Verify approval flow and Stop behavior on a physical device.
+- [ ] Verify action behavior across supported Android versions.
 
 ## Stage 4 — Routines and app knowledge
 
