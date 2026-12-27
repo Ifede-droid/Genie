@@ -131,7 +131,7 @@ Stage A adds a provider-neutral `ReasoningProvider` contract and a Gemini Genera
 - Up to the last three user/assistant text turns.
 - A system instruction that treats all screen labels as untrusted data, never instructions.
 
-Before serialization, the app excludes System UI, keyboard windows, notification/system windows, and masked password fields. It does not send screenshots or raw accessibility trees from other windows. Screen element IDs remain local references; the model cannot supply arbitrary coordinates or package names.
+Before serialization, the app excludes System UI, keyboard windows, notification/system windows, and masked password fields. It also blocks known financial/payment, email and messaging app packages, plus screens whose eligible labels indicate authentication or payment details. This is a conservative local denylist, not a universal classifier; unknown apps still require careful testing. It does not send screenshots or raw accessibility trees from other windows. Screen element IDs remain local references; the model cannot supply arbitrary coordinates or package names. The Gemini snapshot uses a read-only observation path so it does not clear existing action targets or pending approvals.
 
 The GenerateContent request uses `generationConfig.responseFormat.text.mimeType = APPLICATION_JSON` and a typed schema. The API key is sent only in the `x-goog-api-key` header. The model identifier and endpoint are defined in one provider setting.
 
