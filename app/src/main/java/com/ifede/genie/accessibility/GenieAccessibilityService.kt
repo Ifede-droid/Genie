@@ -130,6 +130,9 @@ class GenieAccessibilityService : AccessibilityService() {
         if (action.type != GenieActionType.GLOBAL_BACK && node == null) {
             return ActionResult(ActionResultCode.REJECTED_TARGET, "That target is no longer available.")
         }
+        if (action.type == GenieActionType.TYPE_TEXT && node?.isPassword == true) {
+            return ActionResult(ActionResultCode.REJECTED_INPUT, "Genie will not enter text into password fields.")
+        }
         val label = node?.let { it.text?.toString() ?: it.contentDescription?.toString() }
         if (ActionPolicy.requiresConfirmation(action, label) && !approved) {
             pendingConfirmation = action
