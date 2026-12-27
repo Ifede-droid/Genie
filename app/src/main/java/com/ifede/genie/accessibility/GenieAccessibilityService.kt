@@ -109,19 +109,23 @@ class GenieAccessibilityService : AccessibilityService() {
         for ((window, windowRoot) in observedRoots) {
             val sourcePackage = windowRoot.packageName?.toString()
             observedWindows += "${windowTypeName(window.type)}: ${sourcePackage ?: "unknown"}"
-            collect(windowRoot, elements, 0, sourcePackage)
+            // Bound each window independently so a large app tree cannot starve the
+            // keyboard or the second app in split screen.
+            val windowElements = mutableListOf<ScreenElement>()
+            collect(windowRoot, windowElements, 0, sourcePackage, elements.size)
+            elements += windowElements
             windowRoot.recycle()
         }
         return ScreenSnapshot(
             observationId = currentObservationId,
-            packageName = primaryAppPackage ?: observedRoots.firstOrNull()?.second?.packageName?.toString(),
+            packageName = primaryAppPackage,
             observedAtMillis = System.currentTimeMillis(),
             elements = elements,
             observedWindows = observedWindows
         ).also { lastSnapshot = it }
     }
 
-    private fun collect(node: AccessibilityNodeInfo, output: MutableList<ScreenElement>, depth: Int, sourcePackage: String?) {
+    private fun collect(node: AccessibilityNodeInfo, output: MutableList<ScreenElement>, depth: Int, sourcePackage: String?, idOffset: Int) {
         if (depth > 24 || output.size >= 250) return
         val rawText = node.text?.toString().orEmpty()
         val rawDescription = node.contentDescription?.toString().orEmpty()
@@ -133,7 +137,7 @@ class GenieAccessibilityService : AccessibilityService() {
         }
         val useful = label.isNotBlank() || node.isClickable || node.isEditable || node.isScrollable
         if (useful) {
-            val id = output.size + 1
+            val id = idOffset + output.size + 1
             targets[id] = AccessibilityNodeInfo.obtain(node)
             output += ScreenElement(
                 id = id,
@@ -153,7 +157,7 @@ class GenieAccessibilityService : AccessibilityService() {
         }
         for (index in 0 until node.childCount) {
             val child = node.getChild(index) ?: continue
-            collect(child, output, depth + 1, sourcePackage)
+            collect(child, output, depth + 1, sourcePackage, idOffset)
             child.recycle()
         }
     }
