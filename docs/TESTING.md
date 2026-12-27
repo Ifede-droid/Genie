@@ -40,12 +40,42 @@
 9. Confirm uncertain outcomes never trigger automatic retries.
 10. Confirm the user can always stop the overlay from its floating controls.
 
+## Stage A — Gemini voice and proposals
+
+**Status:** Source implementation added on `feature/gemini-voice-stage-a`. It has not been compiled or tested by Claude. Do not generate an APK or release as part of this work.
+
+Before testing:
+- Save a Google AI Studio API key in Genie. Confirm the field is password-style and the key status reports **Saved securely**.
+- Grant overlay permission, screen observation and microphone permission. Genie must request microphone permission in MainActivity before starting its foreground service.
+- Use a non-sensitive demo app or the home screen. Do not test against banking, payment, authentication or private-message screens.
+
+Manual tests:
+1. Tap the floating character. Confirm the badge says **Listening**. Switch to another app, speak a short request, pause, and confirm Genie replies aloud.
+2. Without tapping again, speak a second request after the first reply. Confirm the same session listens and responds again.
+3. Start a request and tap the character while Genie says **Thinking**. Confirm recording stops, the request is cancelled, and no stale reply is spoken afterwards.
+4. From the home screen, say **“open Settings”**. Confirm Genie speaks and displays the proposed target/action, clearly marked **Not executed**, and does not open Settings.
+5. Delete the saved key and tap the character. Confirm a clear missing-key message is shown/spoken and no microphone session starts.
+6. With the key saved but internet unavailable, speak a request. Confirm a concise connection error is shown/spoken and the session stops without rapid retries.
+7. Exercise a Gemini rate limit (only with an appropriate test account). Confirm a concise rate-limit message is shown/spoken and the session stops without retrying.
+8. Confirm the microphone is paused while Android TextToSpeech speaks, then resumes listening after speech completes.
+9. Confirm no request contains keyboard/system windows, System UI, notifications or password fields. Confirm the system instruction treats all screen labels as untrusted data, never instructions.
+10. Leave the session silent for 60 seconds. Confirm the session ends and the badge returns to **Idle**.
+11. Long-press the character and confirm the current panel opens. Tap again and confirm recording, speech and pending network work stop.
+
+Stage A acceptance:
+- Audio clips are 16 kHz, mono, PCM16 WAV. A clip ends after about one second of silence or at 15 seconds; no silence-only clip is sent.
+- Every voice session has a unique ID. Responses from an ended session are discarded.
+- Gemini actions are validated against the focused app's current eligible element IDs and the existing action-type set.
+- No Gemini proposal calls `execute()`; no Stage A proposal is executed.
+- API key material is never logged or committed. Encrypted key storage uses Android Keystore AES-GCM.
+- Foreground service startup is non-sticky.
+
 ## Current limitations
 
-- No AI provider is connected; actions can only be proposed by trusted in-app code at this stage.
-- Screenshot observation, gesture-based coordinates, saved routines and speech are not implemented.
+- Stage A Gemini voice and proposal code is present but remains uncompiled and untested on a physical device.
+- Stage B sequential action execution is not implemented. Gemini proposals are display-and-speak only.
+- Screenshot observation, gesture-based coordinates and saved routines are not implemented.
 - A changed screen is a conservative verification signal, not proof that every intended semantic outcome occurred.
-- This source has not yet been built or tested on a physical device.
 
 
 ### Multi-window screen observation
