@@ -36,7 +36,7 @@ class VoiceSessionController(
 ) {
     interface Listener {
         fun onState(state: String)
-        fun onReply(reply: ReasoningReply)
+        fun onReply(reply: ReasoningReply, snapshot: ScreenSnapshot)
         fun onError(message: String)
     }
 
@@ -232,7 +232,7 @@ class VoiceSessionController(
             session.history += ConversationTurn(reply.heard, reply.say)
             while (session.history.size > MAX_HISTORY_TURNS) session.history.removeAt(0)
             mainHandler.post {
-                if (isCurrent(session)) listener.onReply(reply)
+                if (isCurrent(session)) listener.onReply(reply, snapshot)
             }
             speakForSession(session, reply)
         } catch (_: InterruptedException) {
