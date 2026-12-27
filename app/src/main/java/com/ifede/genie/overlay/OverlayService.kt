@@ -267,7 +267,7 @@ class OverlayService : Service() {
 
     private fun formatProposal(action: ProposedAction): String {
         val target = action.targetId?.let { "target #$it" } ?: "global Back"
-        return "Proposed action: ${action.type.replace('_', ' ')} • $target. Not executed."
+        return "Proposed action: ${action.type.name.replace('_', ' ')} • $target. Not executed."
     }
 
     private fun clampBubble(params: WindowManager.LayoutParams) {
