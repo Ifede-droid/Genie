@@ -29,11 +29,9 @@ import android.widget.Toast
 import com.ifede.genie.accessibility.GenieAccessibilityService
 import com.ifede.genie.ai.ProposedAction
 import com.ifede.genie.ai.ReasoningReply
-import com.ifede.genie.ai.ReasoningProvider
-import com.ifede.genie.ai.GeminiReasoningProvider
-import com.ifede.genie.ai.ScreenSnapshotProvider
 import com.ifede.genie.core.ScreenSnapshot
 import com.ifede.genie.speech.VoiceSessionController
+import com.ifede.genie.speech.ScreenSnapshotProvider
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
