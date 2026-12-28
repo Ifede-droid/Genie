@@ -17,7 +17,11 @@ object ActionPolicy {
             return label.isBlank() || sensitiveTerms.any { term -> label.contains(term) }
         }
         if (action.type == GenieActionType.TAP_AT || action.type == GenieActionType.LONG_PRESS ||
-            action.type == GenieActionType.DRAG || action.type == GenieActionType.SWIPE) return true
+            action.type == GenieActionType.DRAG || action.type == GenieActionType.SWIPE) {
+            // Clear, nearby controls can be used directly. Unknown regions and high-impact
+            // controls still require the user's explicit approval.
+            return label.isBlank() || highImpactTerms.any { term -> label.contains(term) }
+        }
         if (action.type == GenieActionType.LAUNCH_APP) return false
         if (action.type != GenieActionType.CLICK) return false
         return label.isBlank() || highImpactTerms.any { term -> label.contains(term) }
