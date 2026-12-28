@@ -35,7 +35,7 @@ object ActionPolicy {
                     return ActionResult(ActionResultCode.REJECTED_TARGET, "A valid current-screen target is required.")
                 }
             }
-            GenieActionType.GLOBAL_BACK -> Unit
+            GenieActionType.SWIPE, GenieActionType.GLOBAL_BACK -> Unit
         }
         if (action.type == GenieActionType.TYPE_TEXT) {
             val value = action.text ?: ""
@@ -44,6 +44,17 @@ object ActionPolicy {
             }
         } else if (action.text != null) {
             return ActionResult(ActionResultCode.REJECTED_INPUT, "This action does not accept text.")
+        }
+        val swipeValues = listOf(action.swipeStartX, action.swipeStartY, action.swipeEndX, action.swipeEndY, action.swipeDurationMs)
+        if (action.type == GenieActionType.SWIPE) {
+            if (swipeValues.any { it == null } ||
+                listOf(action.swipeStartX, action.swipeStartY, action.swipeEndX, action.swipeEndY)
+                    .any { it !in 0..GenieAction.SWIPE_COORDINATE_MAX } ||
+                action.swipeDurationMs !in GenieAction.MIN_SWIPE_DURATION_MS..GenieAction.MAX_SWIPE_DURATION_MS) {
+                return ActionResult(ActionResultCode.REJECTED_INPUT, "Swipe coordinates or duration are outside the supported range.")
+            }
+        } else if (swipeValues.any { it != null }) {
+            return ActionResult(ActionResultCode.REJECTED_INPUT, "Swipe parameters were supplied for a non-swipe action.")
         }
         return null
     }
