@@ -353,8 +353,8 @@ class GeminiReasoningProvider : ReasoningProvider {
             } else if (type == GenieActionType.SWIPE) {
                 if (targetId != null || textValue != null ||
                     listOf(swipeStartX, swipeStartY, swipeEndX, swipeEndY, swipeDurationMs).any { it == null } ||
-                    listOf(swipeStartX, swipeStartY, swipeEndX, swipeEndY).any { it !in 0..1000 } ||
-                    swipeDurationMs !in 100..1500) {
+                    listOf(swipeStartX, swipeStartY, swipeEndX, swipeEndY).any { it == null || it !in 0..1000 } ||
+                    swipeDurationMs == null || swipeDurationMs !in 100..1500) {
                     throw ProviderException("Gemini proposed invalid swipe coordinates or duration. No action was taken.")
                 }
             } else {
