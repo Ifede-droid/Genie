@@ -62,7 +62,8 @@ class GeminiReasoningProvider : ReasoningProvider {
                     throw RateLimitException(
                         googleError.diagnosticMessage,
                         googleError.retryAfterMs,
-                        googleError.quotaCategory
+                        googleError.quotaCategory,
+                        googleError.rawResponse
                     )
                 }
                 if (code == 401 || code == 403) {
@@ -270,7 +271,8 @@ class GeminiReasoningProvider : ReasoningProvider {
 class RateLimitException(
     message: String,
     val retryAfterMs: Long?,
-    val quotaCategory: String
+    val quotaCategory: String,
+    val rawResponse: String
 ) : ProviderException(message)
 
 open class ProviderException(message: String) : Exception(message)
