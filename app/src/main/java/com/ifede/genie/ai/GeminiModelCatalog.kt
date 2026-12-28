@@ -121,7 +121,7 @@ internal object GeminiModelCatalog {
     private fun isCandidateName(name: String): Boolean {
         val value = name.lowercase(Locale.ROOT)
         if (!value.startsWith("gemini-")) return false
-        if (listOf("embedding", "image", "tts", "live", "robotics", "computer-use").any(value::contains)) return false
+        if (listOf("embedding", "image", "tts", "live", "robotics", "computer-use").any { marker -> value.contains(marker) }) return false
         return value.contains("flash") || value.contains("hydrogen") || value.contains("helium")
     }
 
