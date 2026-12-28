@@ -15,6 +15,7 @@ class GeminiReasoningProvider : ReasoningProvider {
         cancellation: RequestCancellation
     ): ReasoningReply {
         cancellation.throwIfCancelled()
+        GeminiRequestCooldown.checkAvailable()
         val focusedPackage = request.snapshot.packageName.orEmpty()
         if (focusedPackage.contains("systemui", ignoreCase = true) ||
             focusedPackage.contains("permissioncontroller", ignoreCase = true) ||
