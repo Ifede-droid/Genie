@@ -259,15 +259,21 @@ class VoiceSessionController(
 
     private fun processClip(session: Session, pcm: ByteArray, sourceRate: Int) {
         try {
+            notifyState(session, "Preparing audio")
             val wav = pcmToWav(resampleTo16k(pcm, sourceRate), TARGET_SAMPLE_RATE)
             session.cancellation.throwIfCancelled()
+            notifyState(session, "Reading screen")
             val snapshot = ScreenSnapshotProvider.current()
                 ?: throw ProviderException("Genie could not read the focused app. Session stopped.")
+            session.cancellation.throwIfCancelled()
+            notifyState(session, "Connecting to Gemini")
             val reply = provider.reason(
                 session.apiKey,
                 ReasoningRequest(wav, snapshot, session.history.toList()),
                 session.cancellation
             )
+            session.cancellation.throwIfCancelled()
+            notifyState(session, "Validating reply")
             if (!isCurrent(session)) return
             mainHandler.post {
                 if (!isCurrent(session)) return@post
