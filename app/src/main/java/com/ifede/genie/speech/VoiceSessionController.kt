@@ -12,6 +12,7 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import com.ifede.genie.ai.ConversationTurn
 import com.ifede.genie.ai.GeminiReasoningProvider
+import com.ifede.genie.ai.GeminiRequestCooldown
 import com.ifede.genie.ai.ProviderException
 import com.ifede.genie.ai.RateLimitException
 import com.ifede.genie.ai.ReasoningProvider
@@ -115,6 +116,15 @@ class VoiceSessionController(
     private fun startSession() {
         mainHandler.post { tts.stop() }
         val apiKey = keyStore.read()
+        val cooldownRemaining = GeminiRequestCooldown.remainingMs()
+        if (cooldownRemaining > 0L) {
+            val seconds = (cooldownRemaining + 999L) / 1_000L
+            announceError(
+                "Gemini requests are temporarily paused after Google's HTTP 429 response. " +
+                    "Try again in " + seconds + " seconds. This pause does not guarantee a daily or project quota has reset."
+            )
+            return
+        }
         if (apiKey.isNullOrBlank()) {
             announceError("No Gemini API key saved. Open Genie and save your Google AI Studio key.")
             return
@@ -237,8 +247,17 @@ class VoiceSessionController(
             speakForSession(session, reply)
         } catch (_: InterruptedException) {
             // A tap cancels the session; stale results are intentionally discarded.
-        } catch (_: RateLimitException) {
-            failSession(session, "Gemini rate limit reached. Try again later.")
+        } catch (error: RateLimitException) {
+            val remaining = GeminiRequestCooldown.remainingMs()
+            val seconds = (remaining + 999L) / 1_000L
+            val cooldownMessage = if (error.retryAfterMs == null) {
+                "Genie paused further Gemini requests for " + seconds +
+                    " seconds to prevent repeated calls. This is only a local anti-repeat pause; a daily or project quota may remain blocked."
+            } else {
+                "Genie will respect Google's retry delay. Further requests are paused for about " +
+                    seconds + " seconds."
+            }
+            failSession(session, error.message + "\\n\\n" + cooldownMessage)
         } catch (error: ProviderException) {
             failSession(session, error.message ?: "Gemini request failed. Session stopped.")
         } catch (error: IOException) {
