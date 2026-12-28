@@ -20,6 +20,7 @@ import android.widget.TextView
 import android.widget.ScrollView
 import android.widget.Toast
 import com.ifede.genie.accessibility.GenieAccessibilityService
+import com.ifede.genie.ai.GeminiConnectionTest
 import com.ifede.genie.overlay.OverlayService
 import com.ifede.genie.security.ApiKeyStore
 
@@ -96,6 +97,29 @@ class MainActivity : Activity() {
             Toast.makeText(this, "Saved Gemini API key deleted.", Toast.LENGTH_SHORT).show()
             refreshStatus()
         })
+
+        val connectionResult = TextView(this).apply {
+            text = "Gemini connection has not been tested yet."
+            textSize = 13f
+            setPadding(0, dp(8), 0, dp(8))
+            setTextIsSelectable(true)
+        }
+        root.addView(makeButton("Test Gemini API connection") {
+            val key = apiKeyStore.read()
+            if (key.isNullOrBlank()) {
+                connectionResult.text = "FAIL: No Gemini API key is saved. Save your key first."
+            } else {
+                connectionResult.text = "Testing direct connection to Google Gemini..."
+                Thread({
+                    val result = GeminiConnectionTest.run(key)
+                    runOnUiThread {
+                        connectionResult.text = (if (result.success) "PASS" else "FAIL") +
+                            "\\n" + result.message
+                    }
+                }, "genie-gemini-connection-test").start()
+            }
+        })
+        root.addView(connectionResult)
 
         root.addView(makeButton("3. Start floating character") { startGenieOverlay() })
         root.addView(makeButton("Stop Genie") {
