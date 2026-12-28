@@ -5,7 +5,12 @@ enum class GenieActionType {
     TYPE_TEXT,
     SCROLL_FORWARD,
     SCROLL_BACKWARD,
-    GLOBAL_BACK
+    GLOBAL_BACK,
+    TAP_AT,
+    SWIPE,
+    LONG_PRESS,
+    DRAG,
+    LAUNCH_APP
 }
 
 data class GenieAction(
@@ -14,11 +19,18 @@ data class GenieAction(
     val targetId: Int? = null,
     val text: String? = null,
     val observationId: Long,
-    val expectedPackage: String? = null
+    val expectedPackage: String? = null,
+    val x: Float? = null,
+    val y: Float? = null,
+    val endX: Float? = null,
+    val endY: Float? = null,
+    val durationMs: Long? = null,
+    val appName: String? = null
 ) {
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 1
+        const val CURRENT_SCHEMA_VERSION = 2
         const val MAX_TEXT_LENGTH = 2000
+        const val MAX_GESTURE_DURATION_MS = 5000L
     }
 }
 

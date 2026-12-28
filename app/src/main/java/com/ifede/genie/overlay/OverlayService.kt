@@ -99,62 +99,93 @@ class OverlayService : Service() {
                 updatePanelVoiceStatus()
             }
 
-            override fun onReply(reply: ReasoningReply, snapshot: ScreenSnapshot) {
+            override fun onReply(reply: ReasoningReply, snapshot: ScreenSnapshot): ActionResult? {
                 latestVoiceMessage = reply.say
                 latestProposal = ""
-                if (reply.action != null) {
-                    val service = GenieAccessibilityService.current()
-                    val result = if (service == null) {
-                        ActionResult(ActionResultCode.SERVICE_UNAVAILABLE, "Accessibility service is unavailable.")
+                if (reply.action == null) {
+                    updatePanelVoiceStatus()
+                    return null
+                }
+
+                val service = GenieAccessibilityService.current()
+                val actionResult: ActionResult = if (service == null) {
+                    ActionResult(ActionResultCode.SERVICE_UNAVAILABLE, "Accessibility service is unavailable.")
+                } else {
+                    // Re-observe immediately before acting; never use the reasoning snapshot as a live target.
+                    val fresh = service.observeScreen()
+                    if (fresh.packageName != snapshot.packageName) {
+                        ActionResult(ActionResultCode.REJECTED_PACKAGE, "The active app changed while Genie was reasoning. Genie did not act.")
+                    } else if (reply.action.type in setOf(GenieActionType.GLOBAL_BACK, GenieActionType.TAP_AT,
+                            GenieActionType.SWIPE, GenieActionType.LONG_PRESS, GenieActionType.DRAG, GenieActionType.LAUNCH_APP)) {
+                        service.execute(GenieAction(
+                            type = reply.action.type,
+                            observationId = fresh.observationId,
+                            expectedPackage = fresh.packageName,
+                            x = reply.action.x, y = reply.action.y,
+                            endX = reply.action.endX, endY = reply.action.endY,
+                            durationMs = reply.action.durationMs, appName = reply.action.appName
+                        ))
                     } else {
-                        // Re-observe immediately before execution. A model response may arrive
-                        // after the app has changed; only remap a unique matching target.
-                        val fresh = service.observeScreen()
-                        if (fresh.packageName != snapshot.packageName) {
-                            ActionResult(ActionResultCode.REJECTED_PACKAGE, "The active app changed while Genie was reasoning. Please try again.")
-                        } else if (reply.action.type == GenieActionType.GLOBAL_BACK) {
+                        val oldTarget = snapshot.elements.firstOrNull { it.id == reply.action.targetId }
+                        val matches = if (oldTarget == null) emptyList() else fresh.elements.filter { candidate ->
+                            candidate.sourcePackage == fresh.packageName &&
+                                candidate.role == oldTarget.role &&
+                                candidate.label == oldTarget.label &&
+                                when (reply.action.type) {
+                                    GenieActionType.CLICK -> candidate.clickable
+                                    GenieActionType.TYPE_TEXT -> candidate.editable
+                                    GenieActionType.SCROLL_FORWARD, GenieActionType.SCROLL_BACKWARD -> candidate.scrollable
+                                    GenieActionType.GLOBAL_BACK, GenieActionType.TAP_AT, GenieActionType.SWIPE,
+                                    GenieActionType.LONG_PRESS, GenieActionType.DRAG, GenieActionType.LAUNCH_APP -> false
+                                }
+                        }
+                        if (matches.size != 1) {
+                            ActionResult(ActionResultCode.REJECTED_TARGET,
+                                "The original target is no longer uniquely identifiable. Genie did not act.")
+                        } else {
                             service.execute(GenieAction(
                                 type = reply.action.type,
+                                targetId = matches.single().id,
+                                text = reply.action.text,
                                 observationId = fresh.observationId,
                                 expectedPackage = fresh.packageName
                             ))
-                        } else {
-                            val oldTarget = snapshot.elements.firstOrNull { it.id == reply.action.targetId }
-                            val matches = if (oldTarget == null) emptyList() else fresh.elements.filter { candidate ->
-                                candidate.sourcePackage == fresh.packageName &&
-                                    candidate.role == oldTarget.role &&
-                                    candidate.label == oldTarget.label &&
-                                    when (reply.action.type) {
-                                        GenieActionType.CLICK -> candidate.clickable
-                                        GenieActionType.TYPE_TEXT -> candidate.editable
-                                        GenieActionType.SCROLL_FORWARD, GenieActionType.SCROLL_BACKWARD -> candidate.scrollable
-                                        GenieActionType.GLOBAL_BACK -> false
-                                    }
-                            }
-                            if (matches.size != 1) {
-                                ActionResult(ActionResultCode.REJECTED_TARGET,
-                                    "The original target is no longer uniquely identifiable. Genie did not act.")
-                            } else {
-                                service.execute(GenieAction(
-                                    type = reply.action.type,
-                                    targetId = matches.single().id,
-                                    text = reply.action.text,
-                                    observationId = fresh.observationId,
-                                    expectedPackage = fresh.packageName
-                                ))
-                            }
                         }
                     }
-                    latestProposal = result.message
-                    if (result.code == ActionResultCode.CONFIRMATION_REQUIRED) {
-                        latestVoiceMessage = "This action needs your on-screen approval."
-                    } else if (result.code == ActionResultCode.EXECUTED_PENDING_VERIFICATION) {
-                        latestVoiceMessage = "Action sent. Genie is checking the screen."
-                    } else {
-                        latestVoiceMessage = result.message
+                }
+
+                when (actionResult.code) {
+                    ActionResultCode.CONFIRMATION_REQUIRED -> {
+                        latestVoiceMessage = "Approval required. Review the details below."
+                        latestProposal = service?.pendingActionSummary().orEmpty()
+                    }
+                    ActionResultCode.EXECUTED_PENDING_VERIFICATION -> {
+                        latestVoiceMessage = "Action started. Checking the result."
+                        latestProposal = actionResult.message
+                    }
+                    else -> {
+                        latestVoiceMessage = actionResult.message
+                        latestProposal = ""
                     }
                 }
                 updatePanelVoiceStatus()
+                return actionResult
+            }
+
+            override fun awaitActionResult(timeoutMs: Long): ActionResult? {
+                val result = GenieAccessibilityService.current()?.awaitLastVerification(timeoutMs)
+                if (result != null) {
+                    handler.post {
+                        latestVoiceMessage = when (result.code) {
+                            ActionResultCode.VERIFIED -> "Action verified."
+                            ActionResultCode.VERIFICATION_UNCERTAIN -> "Action result uncertain."
+                            else -> result.message
+                        }
+                        latestProposal = result.message
+                        updatePanelVoiceStatus()
+                    }
+                }
+                return result
             }
 
             override fun onError(message: String) {
@@ -307,15 +338,23 @@ class OverlayService : Service() {
     }
 
     private fun toggleVoiceSession() {
+        val service = GenieAccessibilityService.current()
+        if (voiceController?.isActive() == true) {
+            service?.cancelPendingConfirmation()
+        } else {
+            // Stop disables automation as well as voice. Starting a fresh voice session
+            // explicitly restores the action path instead of silently listening-only.
+            service?.resumeAutomation()
+        }
         voiceController?.toggle()
     }
 
     private fun captureSnapshotOnMainThread(): ScreenSnapshot? {
-        if (Looper.myLooper() == Looper.getMainLooper()) return GenieAccessibilityService.current()?.observeScreen()
+        if (Looper.myLooper() == Looper.getMainLooper()) return GenieAccessibilityService.current()?.observeForReasoning()
         val latch = CountDownLatch(1)
         var snapshot: ScreenSnapshot? = null
         handler.post {
-            snapshot = GenieAccessibilityService.current()?.observeScreen()
+            snapshot = GenieAccessibilityService.current()?.observeForReasoning()
             latch.countDown()
         }
         return if (latch.await(2, TimeUnit.SECONDS)) snapshot else null
@@ -441,10 +480,22 @@ class OverlayService : Service() {
         val actionRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         actionRow.addView(makeButton("Approve") {
             val result = GenieAccessibilityService.approveFromOverlay()
+            voiceController?.handleApprovedAction(result)
+            latestVoiceMessage = result.message
+            latestProposal = ""
+            updatePanelVoiceStatus()
             Toast.makeText(this@OverlayService, result.message, Toast.LENGTH_SHORT).show()
+        }, LinearLayout.LayoutParams(0, dp(36), 1f))
+        actionRow.addView(makeButton("Cancel approval") {
+            GenieAccessibilityService.current()?.cancelPendingConfirmation()
+            voiceController?.announceStatus("Pending approval cancelled. Genie did not act.")
+            latestVoiceMessage = "Pending approval cancelled. Genie did not act."
+            latestProposal = ""
+            updatePanelVoiceStatus()
         }, LinearLayout.LayoutParams(0, dp(36), 1f))
         actionRow.addView(makeButton("Stop") {
             voiceController?.stop()
+            GenieAccessibilityService.current()?.cancelPendingConfirmation()
             GenieAccessibilityService.stopFromOverlay()
             Toast.makeText(this@OverlayService, "Genie voice and automation stopped.", Toast.LENGTH_SHORT).show()
         }, LinearLayout.LayoutParams(0, dp(36), 1f))

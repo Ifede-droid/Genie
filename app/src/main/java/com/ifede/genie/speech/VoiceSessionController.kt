@@ -13,18 +13,27 @@ import android.speech.tts.UtteranceProgressListener
 import com.ifede.genie.ai.ConversationTurn
 import com.ifede.genie.ai.GeminiReasoningProvider
 import com.ifede.genie.ai.ProviderException
+import com.ifede.genie.ai.ScreenPrivacyException
+import com.ifede.genie.ai.InvalidApiKeyException
 import com.ifede.genie.ai.RateLimitException
 import com.ifede.genie.ai.ReasoningProvider
 import com.ifede.genie.ai.ReasoningReply
 import com.ifede.genie.ai.ReasoningRequest
 import com.ifede.genie.ai.RequestCancellation
 import com.ifede.genie.core.ScreenSnapshot
+import com.ifede.genie.core.ActionResult
+import com.ifede.genie.core.ActionResultCode
 import com.ifede.genie.security.ApiKeyStore
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeoutException
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.max
 import kotlin.math.sqrt
@@ -36,7 +45,8 @@ class VoiceSessionController(
 ) {
     interface Listener {
         fun onState(state: String)
-        fun onReply(reply: ReasoningReply, snapshot: ScreenSnapshot)
+        fun onReply(reply: ReasoningReply, snapshot: ScreenSnapshot): ActionResult?
+        fun awaitActionResult(timeoutMs: Long): ActionResult? = null
         fun onError(message: String)
     }
 
@@ -49,7 +59,9 @@ class VoiceSessionController(
         @Volatile var speaking: Boolean = false,
         @Volatile var thinking: Boolean = false,
         @Volatile var lastSpeechAt: Long = System.currentTimeMillis(),
-        @Volatile var recorder: AudioRecord? = null
+        @Volatile var recorder: AudioRecord? = null,
+        @Volatile var consecutiveFailures: Int = 0,
+        @Volatile var speechWatchdog: Runnable? = null
     )
 
     private val appContext = context.applicationContext
@@ -70,6 +82,8 @@ class VoiceSessionController(
                     override fun onDone(utteranceId: String?) {
                         val session = currentSession
                         if (session != null && utteranceId == session.id && session.active.get()) {
+                            session.speechWatchdog?.let(mainHandler::removeCallbacks)
+                            session.speechWatchdog = null
                             session.speaking = false
                             notifyState(session, "Listening")
                         } else if (session == null && utteranceId == ERROR_UTTERANCE) {
@@ -80,6 +94,8 @@ class VoiceSessionController(
                     override fun onError(utteranceId: String?) {
                         val session = currentSession
                         if (session != null && utteranceId == session.id) {
+                            session.speechWatchdog?.let(mainHandler::removeCallbacks)
+                            session.speechWatchdog = null
                             session.speaking = false
                             stopSession(session, "Speech output failed. Genie session stopped.")
                         }
@@ -112,6 +128,41 @@ class VoiceSessionController(
 
     fun isActive(): Boolean = currentSession?.active?.get() == true
 
+    /** Speaks the real result after a user approves a pending action in the overlay. */
+    fun handleApprovedAction(initialResult: ActionResult) {
+        val session = currentSession ?: return
+        executor.execute {
+            var result = initialResult
+            if (result.code == ActionResultCode.EXECUTED_PENDING_VERIFICATION) {
+                result = listener.awaitActionResult(VERIFICATION_WAIT_MS) ?: ActionResult(
+                    ActionResultCode.VERIFICATION_UNCERTAIN,
+                    "The action was started, but Genie could not confirm the result."
+                )
+            }
+            val message = when (result.code) {
+                ActionResultCode.VERIFIED -> "Approved action completed. ${result.message}"
+                ActionResultCode.VERIFICATION_UNCERTAIN -> "The approved action was attempted, but I could not verify the result. No retry was made."
+                else -> "The approved action was not completed. ${result.message}"
+            }
+            if (isCurrent(session)) {
+                session.history += ConversationTurn("User approved the pending action", message)
+                while (session.history.size > MAX_HISTORY_TURNS) session.history.removeAt(0)
+                speakForSession(session, message)
+            }
+        }
+    }
+
+    fun announceStatus(message: String) {
+        val session = currentSession ?: return
+        executor.execute {
+            if (isCurrent(session)) {
+                session.history += ConversationTurn("Approval status", message)
+                while (session.history.size > MAX_HISTORY_TURNS) session.history.removeAt(0)
+                speakForSession(session, message)
+            }
+        }
+    }
+
     private fun startSession() {
         mainHandler.post { tts.stop() }
         val apiKey = keyStore.read()
@@ -143,12 +194,16 @@ class VoiceSessionController(
             val sampleRate = activeRecorder.sampleRate
             val readBuffer = ShortArray(max(1024, sampleRate / 10))
             var clip = ByteArrayOutputStream()
+            var preRoll = ByteArrayOutputStream()
             var clipStartedAt = 0L
             var silenceSamples = 0L
             var clipSamples = 0L
+            var speechSamples = 0L
             var speechStarted = false
             val silenceLimit = sampleRate.toLong()
             val clipLimit = sampleRate.toLong() * MAX_CLIP_SECONDS
+            val minimumSpeechSamples = sampleRate.toLong() * MIN_SPEECH_MS / 1000L
+            val preRollBytes = (sampleRate.toLong() * PRE_ROLL_MS / 1000L * 2L).toInt()
 
             while (session.active.get() && currentSession?.id == session.id) {
                 if (session.speaking || session.thinking) {
@@ -170,33 +225,53 @@ class VoiceSessionController(
                 val rms = calculateRms(readBuffer, count)
                 val now = System.currentTimeMillis()
                 val isSpeech = rms >= SPEECH_RMS_THRESHOLD
-                if (isSpeech) {
-                    session.lastSpeechAt = now
-                    if (!speechStarted) {
+                if (isSpeech) session.lastSpeechAt = now
+
+                if (!speechStarted) {
+                    writePcm(preRoll, readBuffer, count)
+                    if (preRoll.size() > preRollBytes) {
+                        val bytes = preRoll.toByteArray()
+                        preRoll = ByteArrayOutputStream().apply {
+                            write(bytes, bytes.size - preRollBytes, preRollBytes)
+                        }
+                    }
+                    if (isSpeech) {
                         speechStarted = true
                         clipStartedAt = now
+                        clip = ByteArrayOutputStream().apply { write(preRoll.toByteArray()) }
+                        clipSamples = clip.size() / 2L
+                        speechSamples = count.toLong()
                         silenceSamples = 0L
+                        preRoll = ByteArrayOutputStream()
+                    }
+                } else {
+                    writePcm(clip, readBuffer, count)
+                    clipSamples += count
+                    if (isSpeech) {
+                        speechSamples += count
+                        silenceSamples = 0L
+                    } else {
+                        silenceSamples += count
                     }
                 }
 
                 if (speechStarted) {
-                    writePcm(clip, readBuffer, count)
-                    clipSamples += count
-                    if (isSpeech) silenceSamples = 0L else silenceSamples += count
                     val silenceEnded = silenceSamples >= silenceLimit
                     val durationEnded = clipSamples >= clipLimit || now - clipStartedAt >= MAX_CLIP_SECONDS * 1000L
                     if (silenceEnded || durationEnded) {
                         val pcm = clip.toByteArray()
-                        if (pcm.isNotEmpty()) {
+                        if (speechSamples >= minimumSpeechSamples && pcm.isNotEmpty()) {
                             session.thinking = true
                             if (activeRecorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) activeRecorder.stop()
                             notifyState(session, "Thinking")
                             processClip(session, pcm, sampleRate)
                         }
                         clip = ByteArrayOutputStream()
+                        preRoll = ByteArrayOutputStream()
                         clipStartedAt = 0L
                         silenceSamples = 0L
                         clipSamples = 0L
+                        speechSamples = 0L
                         speechStarted = false
                     }
                 }
@@ -222,33 +297,89 @@ class VoiceSessionController(
             val wav = pcmToWav(resampleTo16k(pcm, sourceRate), TARGET_SAMPLE_RATE)
             session.cancellation.throwIfCancelled()
             val snapshot = ScreenSnapshotProvider.current()
-                ?: throw ProviderException("Genie could not read the focused app. Session stopped.")
-            val reply = provider.reason(
-                session.apiKey,
-                ReasoningRequest(wav, snapshot, session.history.toList()),
-                session.cancellation
-            )
-            if (!isCurrent(session)) return
-            session.history += ConversationTurn(reply.heard, reply.say)
-            while (session.history.size > MAX_HISTORY_TURNS) session.history.removeAt(0)
-            mainHandler.post {
-                if (isCurrent(session)) listener.onReply(reply, snapshot)
+                ?: throw ProviderException("Genie could not read the focused app.")
+            // Run the provider call separately so a blocked HTTP/provider operation cannot
+            // hold the microphone capture loop in Thinking forever.
+            val request = FutureTask {
+                provider.reason(
+                    session.apiKey,
+                    ReasoningRequest(wav, snapshot, session.history.toList()),
+                    session.cancellation
+                )
             }
-            speakForSession(session, reply)
+            executor.execute(request)
+            val reply = try {
+                request.get(GEMINI_OPERATION_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            } catch (timeout: TimeoutException) {
+                session.cancellation.abortCurrentRequest()
+                request.cancel(true)
+                throw IOException("Gemini did not respond within the time limit. Genie is still listening; try again.")
+            } catch (wrapped: ExecutionException) {
+                throw (wrapped.cause ?: wrapped)
+            }
+            if (!isCurrent(session)) return
+            session.consecutiveFailures = 0
+            if (reply.heard.isBlank()) {
+                session.thinking = false
+                notifyState(session, "Listening")
+                return
+            }
+
+            val callbackLatch = CountDownLatch(1)
+            var actionResult: ActionResult? = null
+            mainHandler.post {
+                try {
+                    if (isCurrent(session)) actionResult = listener.onReply(reply, snapshot)
+                } finally {
+                    callbackLatch.countDown()
+                }
+            }
+            if (!callbackLatch.await(CALLBACK_TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
+                throw IOException("Genie could not finish the local action check.")
+            }
+            if (!isCurrent(session)) return
+
+            var spokenOutcome = reply.say
+            if (reply.action != null) {
+                var result = actionResult ?: ActionResult(
+                    ActionResultCode.EXECUTION_FAILED, "Genie did not receive an action result."
+                )
+                if (result.code == ActionResultCode.EXECUTED_PENDING_VERIFICATION) {
+                    result = listener.awaitActionResult(VERIFICATION_WAIT_MS) ?: ActionResult(
+                        ActionResultCode.VERIFICATION_UNCERTAIN,
+                        "The action was started, but Genie could not confirm the result. No retry was made."
+                    )
+                }
+                spokenOutcome = when (result.code) {
+                    ActionResultCode.CONFIRMATION_REQUIRED ->
+                        "Please review the action in the Genie panel and approve or cancel it."
+                    ActionResultCode.VERIFIED -> "Done. ${result.message}"
+                    ActionResultCode.VERIFICATION_UNCERTAIN ->
+                        "I attempted the action, but I could not verify the result. No retry was made."
+                    else -> "I couldn't complete that action. ${result.message}"
+                }
+            }
+            session.history += ConversationTurn(reply.heard, spokenOutcome)
+            while (session.history.size > MAX_HISTORY_TURNS) session.history.removeAt(0)
+            speakForSession(session, spokenOutcome)
         } catch (_: InterruptedException) {
             // A tap cancels the session; stale results are intentionally discarded.
         } catch (_: RateLimitException) {
             failSession(session, "Gemini rate limit reached. Try again later.")
+        } catch (_: InvalidApiKeyException) {
+            failSession(session, "Gemini rejected the API key. Check the saved key.")
+        } catch (error: ScreenPrivacyException) {
+            if (isCurrent(session)) speakForSession(session, error.message ?: "This screen is private. Genie did not send it.")
         } catch (error: ProviderException) {
-            failSession(session, error.message ?: "Gemini request failed. Session stopped.")
+            recoverableFailure(session, error.message ?: "Gemini could not process that request.")
         } catch (error: IOException) {
-            failSession(session, "Internet unavailable or the Gemini request failed. Session stopped.")
+            recoverableFailure(session, "Network or response error. Genie is still listening; try again.")
         } catch (error: Exception) {
-            failSession(session, "Genie could not complete the request. Session stopped.")
+            recoverableFailure(session, "Genie could not process that request. It is still listening.")
         }
     }
 
-    private fun speakForSession(session: Session, reply: ReasoningReply) {
+    private fun speakForSession(session: Session, message: String) {
         session.speaking = true
         session.thinking = false
         notifyState(session, "Speaking")
@@ -256,14 +387,37 @@ class VoiceSessionController(
             if (!isCurrent(session)) return@post
             if (!ttsReady.get()) {
                 session.speaking = false
-                failSession(session, "Text-to-speech is not ready. Session stopped.")
+                failSession(session, "Text-to-speech is not ready. Genie session stopped.")
                 return@post
             }
-            val result = tts.speak(reply.say, TextToSpeech.QUEUE_FLUSH, null, session.id)
-            if (result == TextToSpeech.ERROR) {
-                session.speaking = false
-                failSession(session, "Speech output failed. Session stopped.")
+            session.speechWatchdog?.let(mainHandler::removeCallbacks)
+            val watchdog = Runnable {
+                if (isCurrent(session) && session.speaking) {
+                    session.speaking = false
+                    session.speechWatchdog = null
+                    tts.stop()
+                    notifyState(session, "Listening")
+                }
             }
+            session.speechWatchdog = watchdog
+            mainHandler.postDelayed(watchdog, SPEECH_WATCHDOG_MS)
+            val result = tts.speak(message, TextToSpeech.QUEUE_FLUSH, null, session.id)
+            if (result == TextToSpeech.ERROR) {
+                mainHandler.removeCallbacks(watchdog)
+                session.speechWatchdog = null
+                session.speaking = false
+                failSession(session, "Speech output failed. Genie session stopped.")
+            }
+        }
+    }
+
+    private fun recoverableFailure(session: Session, message: String) {
+        if (!isCurrent(session)) return
+        session.consecutiveFailures += 1
+        if (session.consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
+            failSession(session, "Genie stopped after three consecutive request failures. Check your connection and try again.")
+        } else {
+            speakForSession(session, message)
         }
     }
 
@@ -299,6 +453,8 @@ class VoiceSessionController(
     private fun stopSession(session: Session, message: String?) {
         if (!session.active.getAndSet(false)) return
         session.cancellation.cancel()
+        session.speechWatchdog?.let(mainHandler::removeCallbacks)
+        session.speechWatchdog = null
         runCatching { session.recorder?.stop() }
         if (Looper.myLooper() == Looper.getMainLooper()) tts.stop()
         else mainHandler.post { tts.stop() }
@@ -438,6 +594,13 @@ class VoiceSessionController(
         private const val SESSION_IDLE_MS = 60_000L
         private const val SPEECH_RMS_THRESHOLD = 520.0
         private const val MAX_HISTORY_TURNS = 3
+        private const val MIN_SPEECH_MS = 300L
+        private const val PRE_ROLL_MS = 300L
+        private const val MAX_CONSECUTIVE_FAILURES = 3
+        private const val CALLBACK_TIMEOUT_MS = 5_000L
+        private const val GEMINI_OPERATION_TIMEOUT_MS = 30_000L
+        private const val VERIFICATION_WAIT_MS = 2_500L
+        private const val SPEECH_WATCHDOG_MS = 12_000L
         private const val ERROR_UTTERANCE = "genie-error"
     }
 }

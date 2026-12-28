@@ -4,13 +4,22 @@ import com.ifede.genie.core.GenieActionType
 import com.ifede.genie.core.ScreenElement
 import com.ifede.genie.core.ScreenSnapshot
 import java.net.HttpURLConnection
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
 
 data class ConversationTurn(val user: String, val assistant: String)
 
 data class ProposedAction(
     val type: GenieActionType,
     val targetId: Int?,
-    val text: String?
+    val text: String?,
+    val x: Float? = null,
+    val y: Float? = null,
+    val endX: Float? = null,
+    val endY: Float? = null,
+    val durationMs: Long? = null,
+    val appName: String? = null
 )
 
 data class ReasoningReply(
@@ -35,17 +44,43 @@ interface ReasoningProvider {
 class RequestCancellation {
     @Volatile private var cancelled = false
     @Volatile private var connection: HttpURLConnection? = null
+    @Volatile private var deadline: ScheduledFuture<*>? = null
 
     fun isCancelled(): Boolean = cancelled
 
+    @Synchronized
     fun attach(value: HttpURLConnection?) {
+        deadline?.cancel(false)
+        deadline = null
         connection = value
+        if (value != null && !cancelled) {
+            deadline = timer.schedule({ value.disconnect() }, REQUEST_DEADLINE_MS, TimeUnit.MILLISECONDS)
+        }
         if (cancelled) value?.disconnect()
     }
 
+    /** Disconnect only the current HTTP request while keeping the voice session alive. */
+    @Synchronized
+    fun abortCurrentRequest() {
+        deadline?.cancel(false)
+        deadline = null
+        connection?.disconnect()
+        connection = null
+    }
+
+    @Synchronized
     fun cancel() {
         cancelled = true
+        deadline?.cancel(false)
+        deadline = null
         connection?.disconnect()
+    }
+
+    private companion object {
+        const val REQUEST_DEADLINE_MS = 35_000L
+        val timer = Executors.newSingleThreadScheduledExecutor { task ->
+            Thread(task, "genie-request-deadline").apply { isDaemon = true }
+        }
     }
 
     fun throwIfCancelled() {
@@ -53,7 +88,7 @@ class RequestCancellation {
     }
 }
 
-internal fun ScreenSnapshot.focusedAppElements(): List<ScreenElement> {
+internal fun ScreenSnapshot.focusedAppElements(includePasswordMasks: Boolean = false): List<ScreenElement> {
     val focusedPackage = packageName ?: return emptyList()
     if (focusedPackage.contains("systemui", ignoreCase = true) ||
         focusedPackage.contains("permissioncontroller", ignoreCase = true) ||
@@ -67,7 +102,7 @@ internal fun ScreenSnapshot.focusedAppElements(): List<ScreenElement> {
     return elements.filter { element ->
         element.sourcePackage == focusedPackage &&
             element.sourceWindowId != null && element.sourceWindowId in focusedWindows &&
-            element.label != "••••••" &&
+            (includePasswordMasks || element.label != "••••••") &&
             (element.label.isNotBlank() || element.clickable || element.editable || element.scrollable)
     }
 }
@@ -91,14 +126,22 @@ internal fun String.isSensitiveAppPackage(): Boolean {
 }
 
 internal fun List<ScreenElement>.containsSensitiveField(): Boolean {
-    val markers = listOf(
-        "password", "passcode", "pin code", "one-time code", "one time code",
-        "verification code", "authentication code", "security code", "otp",
-        "cvv", "cvc", "card number", "account number", "routing number",
-        "bank account", "wallet balance"
+    val secretInputMarkers = listOf(
+        "password", "passcode", "pin", "one-time code", "one time code",
+        "verification code", "authentication code", "security code", "otp"
     )
-    return any { element ->
+    val sensitiveDisplayMarkers = listOf(
+        "code", "cvv", "cvc", "card number", "account number",
+        "routing number", "bank account", "balance"
+    )
+    val screenText = joinToString(" ") { it.label.lowercase() }
+    val hasSensitiveDisplayLabel = sensitiveDisplayMarkers.any(screenText::contains)
+    val hasNumericValue = Regex("""\d{3,}""").containsMatchIn(screenText)
+    val hasSecretInput = any { element ->
         val label = element.label.lowercase()
-        markers.any { marker -> label.contains(marker) }
+        (element.editable || element.role == "input") &&
+            (label == "••••••" || secretInputMarkers.any(label::contains))
     }
+    return hasSecretInput || (hasSensitiveDisplayLabel && hasNumericValue)
 }
+
