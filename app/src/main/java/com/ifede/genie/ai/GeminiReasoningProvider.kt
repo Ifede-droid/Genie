@@ -407,8 +407,7 @@ class GeminiReasoningProvider : ReasoningProvider {
         value.contains("systemui", ignoreCase = true) ||
             value.contains("permissioncontroller", ignoreCase = true) ||
             value.startsWith("com.android.inputmethod") ||
-            value.startsWith("com.google.android.inputmethod") ||
-            false
+            value.startsWith("com.google.android.inputmethod")
 
     companion object {
         private const val MAX_OUTPUT_TOKENS = 512
