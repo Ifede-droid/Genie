@@ -142,13 +142,22 @@ class OverlayService : Service() {
                                         GenieActionType.SWIPE, GenieActionType.GLOBAL_BACK -> false
                                     }
                             }
-                            if (matches.size != 1) {
-                                ActionResult(ActionResultCode.REJECTED_TARGET,
-                                    "The original target is no longer uniquely identifiable. Genie did not act.")
+                            // Accessibility IDs are deterministic for an unchanged tree.
+                            // Prefer the same ID when it still describes the same control;
+                            // otherwise accept only one exact semantic match.
+                            val resolvedTarget = matches.firstOrNull { it.id == reply.action.targetId }
+                                ?: matches.singleOrNull()
+                            if (resolvedTarget == null) {
+                                val reason = if (matches.isEmpty()) {
+                                    "Gemini's target is no longer present in the current screen observation."
+                                } else {
+                                    "Several controls match Gemini's target; Genie needs a fresh, unambiguous target."
+                                }
+                                ActionResult(ActionResultCode.REJECTED_TARGET, "$reason No action was taken.")
                             } else {
                                 service.execute(GenieAction(
                                     type = reply.action.type,
-                                    targetId = matches.single().id,
+                                    targetId = resolvedTarget.id,
                                     text = reply.action.text,
                                     observationId = fresh.observationId,
                                     expectedPackage = fresh.packageName
