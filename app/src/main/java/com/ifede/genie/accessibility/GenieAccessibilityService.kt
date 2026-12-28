@@ -4,6 +4,8 @@ import android.accessibilityservice.AccessibilityService
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.graphics.Path
+import android.accessibilityservice.GestureDescription
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityWindowInfo
 import android.view.accessibility.AccessibilityNodeInfo
@@ -170,7 +172,7 @@ class GenieAccessibilityService : AccessibilityService() {
         if (action.expectedPackage != null && action.expectedPackage != currentPackage)
             return ActionResult(ActionResultCode.REJECTED_PACKAGE, "The active app changed.")
         val node = action.targetId?.let { targets[it] }
-        if (action.type != GenieActionType.GLOBAL_BACK && node == null)
+        if (action.type !in setOf(GenieActionType.GLOBAL_BACK, GenieActionType.SWIPE) && node == null)
             return ActionResult(ActionResultCode.REJECTED_TARGET, "That target is no longer available.")
         if (action.type == GenieActionType.TYPE_TEXT && node?.isPassword == true)
             return ActionResult(ActionResultCode.REJECTED_INPUT, "Genie will not enter text into password fields.")
@@ -201,6 +203,18 @@ class GenieAccessibilityService : AccessibilityService() {
         }
         GenieActionType.SCROLL_FORWARD -> node?.isScrollable == true && node.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
         GenieActionType.SCROLL_BACKWARD -> node?.isScrollable == true && node.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)
+        GenieActionType.SWIPE -> {
+            val width = resources.displayMetrics.widthPixels.coerceAtLeast(1)
+            val height = resources.displayMetrics.heightPixels.coerceAtLeast(1)
+            val max = GenieAction.SWIPE_COORDINATE_MAX.toFloat()
+            val startX = action.swipeStartX!! / max * (width - 1)
+            val startY = action.swipeStartY!! / max * (height - 1)
+            val endX = action.swipeEndX!! / max * (width - 1)
+            val endY = action.swipeEndY!! / max * (height - 1)
+            val path = Path().apply { moveTo(startX, startY); lineTo(endX, endY) }
+            val stroke = GestureDescription.StrokeDescription(path, 0L, action.swipeDurationMs!!.toLong())
+            dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null)
+        }
     }
 
     private fun verifyAfterAction(action: GenieAction, before: ScreenSnapshot?) {
