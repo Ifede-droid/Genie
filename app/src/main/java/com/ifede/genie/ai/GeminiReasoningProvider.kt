@@ -201,7 +201,7 @@ class GeminiReasoningProvider : ReasoningProvider {
                         JSONObject()
                             .put("mimeType", "APPLICATION_JSON")
                             .put("schema", responseSchema())
-                    )
+                    ))
                     .put("maxOutputTokens", MAX_OUTPUT_TOKENS)
                     .put("temperature", 0.2)
             )
