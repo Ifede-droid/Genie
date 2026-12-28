@@ -169,8 +169,6 @@ class GeminiReasoningProvider : ReasoningProvider {
         }
         val screenText = JSONObject()
             .put("focusedApp", request.snapshot.packageName ?: "unknown")
-            .put("screenWidth", request.snapshot.screenWidth)
-            .put("screenHeight", request.snapshot.screenHeight)
             .put("elements", elementJson)
             .toString()
         currentParts.put(
