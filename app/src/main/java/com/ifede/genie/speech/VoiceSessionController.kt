@@ -137,6 +137,10 @@ class VoiceSessionController(
             announceError("Text-to-speech is unavailable on this device.")
             return
         }
+        if (!ttsReady.get()) {
+            announceError("Speech output is still initializing. Wait a moment, then start Genie again.")
+            return
+        }
         val session = Session(UUID.randomUUID().toString(), apiKey)
         currentSession = session
         notifyState(session, "Listening")
@@ -156,8 +160,12 @@ class VoiceSessionController(
             var clipStartedAt = 0L
             var silenceSamples = 0L
             var clipSamples = 0L
+            var speechSamples = 0L
             var speechStarted = false
-            val silenceLimit = sampleRate.toLong()
+            var noiseFloor = INITIAL_NOISE_FLOOR
+            val preRoll = mutableListOf<ShortArray>()
+            val silenceLimit = sampleRate.toLong() * SILENCE_END_MS / 1_000L
+            val minimumSpeechSamples = sampleRate.toLong() * MIN_SPEECH_MS / 1_000L
             val clipLimit = sampleRate.toLong() * MAX_CLIP_SECONDS
 
             while (session.active.get() && currentSession?.id == session.id) {
@@ -179,35 +187,57 @@ class VoiceSessionController(
                 }
                 val rms = calculateRms(readBuffer, count)
                 val now = System.currentTimeMillis()
-                val isSpeech = rms >= SPEECH_RMS_THRESHOLD
+                // Adaptive voice activity detection: learn the local noise floor while
+                // idle instead of requiring every microphone to exceed one fixed level.
+                val speechThreshold = max(MIN_SPEECH_RMS, noiseFloor * NOISE_MULTIPLIER)
+                val isSpeech = rms >= speechThreshold
                 if (isSpeech) {
                     session.lastSpeechAt = now
                     if (!speechStarted) {
                         speechStarted = true
                         clipStartedAt = now
                         silenceSamples = 0L
+                        preRoll.forEach { previous ->
+                            writePcm(clip, previous, previous.size)
+                            clipSamples += previous.size
+                        }
+                        preRoll.clear()
                     }
+                } else if (!speechStarted) {
+                    noiseFloor = (noiseFloor * NOISE_FLOOR_SMOOTHING + rms * (1.0 - NOISE_FLOOR_SMOOTHING))
+                        .coerceIn(MIN_NOISE_FLOOR, MAX_NOISE_FLOOR)
+                    preRoll += readBuffer.copyOf(count)
+                    while (preRoll.size > PRE_ROLL_CHUNKS) preRoll.removeAt(0)
                 }
 
                 if (speechStarted) {
                     writePcm(clip, readBuffer, count)
                     clipSamples += count
-                    if (isSpeech) silenceSamples = 0L else silenceSamples += count
+                    if (isSpeech) {
+                        speechSamples += count
+                        silenceSamples = 0L
+                    } else {
+                        silenceSamples += count
+                    }
                     val silenceEnded = silenceSamples >= silenceLimit
                     val durationEnded = clipSamples >= clipLimit || now - clipStartedAt >= MAX_CLIP_SECONDS * 1000L
                     if (silenceEnded || durationEnded) {
-                        val pcm = clip.toByteArray()
-                        if (pcm.isNotEmpty()) {
-                            session.thinking = true
-                            if (activeRecorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) activeRecorder.stop()
-                            notifyState(session, "Thinking")
-                            processClip(session, pcm, sampleRate)
+                        if (speechSamples >= minimumSpeechSamples) {
+                            val pcm = clip.toByteArray()
+                            if (pcm.isNotEmpty()) {
+                                session.thinking = true
+                                if (activeRecorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) activeRecorder.stop()
+                                notifyState(session, "Thinking")
+                                processClip(session, pcm, sampleRate)
+                            }
                         }
                         clip = ByteArrayOutputStream()
                         clipStartedAt = 0L
                         silenceSamples = 0L
                         clipSamples = 0L
+                        speechSamples = 0L
                         speechStarted = false
+                        preRoll.clear()
                     }
                 }
             }
@@ -229,15 +259,21 @@ class VoiceSessionController(
 
     private fun processClip(session: Session, pcm: ByteArray, sourceRate: Int) {
         try {
+            notifyState(session, "Preparing audio")
             val wav = pcmToWav(resampleTo16k(pcm, sourceRate), TARGET_SAMPLE_RATE)
             session.cancellation.throwIfCancelled()
+            notifyState(session, "Reading screen")
             val snapshot = ScreenSnapshotProvider.current()
                 ?: throw ProviderException("Genie could not read the focused app. Session stopped.")
+            session.cancellation.throwIfCancelled()
+            notifyState(session, "Connecting to Gemini")
             val reply = provider.reason(
                 session.apiKey,
                 ReasoningRequest(wav, snapshot, session.history.toList()),
                 session.cancellation
             )
+            session.cancellation.throwIfCancelled()
+            notifyState(session, "Validating reply")
             if (!isCurrent(session)) return
             mainHandler.post {
                 if (!isCurrent(session)) return@post
@@ -462,7 +498,15 @@ class VoiceSessionController(
         private const val FALLBACK_SAMPLE_RATE = 44_100
         private const val MAX_CLIP_SECONDS = 15
         private const val SESSION_IDLE_MS = 60_000L
-        private const val SPEECH_RMS_THRESHOLD = 520.0
+        private const val INITIAL_NOISE_FLOOR = 150.0
+        private const val MIN_NOISE_FLOOR = 60.0
+        private const val MAX_NOISE_FLOOR = 2_000.0
+        private const val MIN_SPEECH_RMS = 240.0
+        private const val NOISE_MULTIPLIER = 1.85
+        private const val NOISE_FLOOR_SMOOTHING = 0.94
+        private const val PRE_ROLL_CHUNKS = 5
+        private const val SILENCE_END_MS = 700L
+        private const val MIN_SPEECH_MS = 300L
         private const val MAX_HISTORY_TURNS = 3
         private const val ERROR_UTTERANCE = "genie-error"
     }
