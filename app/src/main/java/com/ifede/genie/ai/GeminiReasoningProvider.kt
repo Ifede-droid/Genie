@@ -125,7 +125,9 @@ class GeminiReasoningProvider : ReasoningProvider {
         }
     }
 
-    private fun modelEndpoint(model: String): String = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent"\n\n    private fun buildRequest(request: ReasoningRequest, elements: List<ScreenElement>): JSONObject {
+    private fun modelEndpoint(model: String): String = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent"
+
+    private fun buildRequest(request: ReasoningRequest, elements: List<ScreenElement>): JSONObject {
         val contents = JSONArray()
         request.history.takeLast(MAX_HISTORY_TURNS).forEach { turn ->
             contents.put(message("user", turn.user))
@@ -309,7 +311,8 @@ class GeminiReasoningProvider : ReasoningProvider {
 
         // Keep the model identifier in one setting.
         const val MODEL = "gemini-3.8-flash"
-        private const val MODELS_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models"\n        private const val MAX_MODEL_ATTEMPTS = 3
+        private const val MODELS_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models"
+        private const val MAX_MODEL_ATTEMPTS = 3
         private const val CONNECT_TIMEOUT_MS = 10_000
         private const val READ_TIMEOUT_MS = 25_000
         private const val MAX_HISTORY_TURNS = 3
