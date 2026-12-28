@@ -78,7 +78,7 @@ object GslScreenLanguage {
         return snapshot.elements.asSequence()
             .filter {
                 it.sourcePackage == snapshot.packageName &&
-                    it.sourceWindowId in focusedWindows &&
+                    it.sourceWindowId != null && it.sourceWindowId in focusedWindows &&
                     it.bounds != null && (it.clickable || it.editable || it.scrollable)
             }
             .mapNotNull { element ->
