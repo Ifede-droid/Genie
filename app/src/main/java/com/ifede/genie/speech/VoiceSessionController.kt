@@ -37,7 +37,7 @@ class VoiceSessionController(
 ) {
     interface Listener {
         fun onState(state: String)
-        fun onReply(reply: ReasoningReply, snapshot: ScreenSnapshot)
+        fun onReply(reply: ReasoningReply, snapshot: ScreenSnapshot): String
         fun onError(message: String)
     }
 
@@ -239,12 +239,19 @@ class VoiceSessionController(
                 session.cancellation
             )
             if (!isCurrent(session)) return
-            session.history += ConversationTurn(reply.heard, reply.say)
-            while (session.history.size > MAX_HISTORY_TURNS) session.history.removeAt(0)
             mainHandler.post {
-                if (isCurrent(session)) listener.onReply(reply, snapshot)
+                if (!isCurrent(session)) return@post
+                try {
+                    // The overlay validates/executes or rejects the proposal first. Speak only
+                    // the resulting truthful status, never Gemini's unverified claim.
+                    val spokenText = listener.onReply(reply, snapshot).ifBlank { reply.say }
+                    session.history += ConversationTurn(reply.heard, spokenText)
+                    while (session.history.size > MAX_HISTORY_TURNS) session.history.removeAt(0)
+                    speakForSession(session, spokenText)
+                } catch (_: Exception) {
+                    failSession(session, "Genie could not validate the proposed action. No action was confirmed.")
+                }
             }
-            speakForSession(session, reply)
         } catch (_: InterruptedException) {
             // A tap cancels the session; stale results are intentionally discarded.
         } catch (error: RateLimitException) {
@@ -267,7 +274,7 @@ class VoiceSessionController(
         }
     }
 
-    private fun speakForSession(session: Session, reply: ReasoningReply) {
+    private fun speakForSession(session: Session, spokenText: String) {
         session.speaking = true
         session.thinking = false
         notifyState(session, "Speaking")
@@ -278,7 +285,7 @@ class VoiceSessionController(
                 failSession(session, "Text-to-speech is not ready. Session stopped.")
                 return@post
             }
-            val result = tts.speak(reply.say, TextToSpeech.QUEUE_FLUSH, null, session.id)
+            val result = tts.speak(spokenText, TextToSpeech.QUEUE_FLUSH, null, session.id)
             if (result == TextToSpeech.ERROR) {
                 session.speaking = false
                 failSession(session, "Speech output failed. Session stopped.")
