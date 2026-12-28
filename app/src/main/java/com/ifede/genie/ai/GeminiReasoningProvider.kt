@@ -380,7 +380,7 @@ class GeminiReasoningProvider : ReasoningProvider {
                     ))
                 ))
                 .put("generationConfig", JSONObject().put("maxOutputTokens", 24))
-            val result = provider.callModel(apiKey, model.name, body, null)
+            val result = provider.executeWithFallback(apiKey, body, null)
             val parts = JSONObject(result.responseBody).optJSONArray("candidates")
                 ?.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts")
                 ?: throw ProviderException("Gemini text test reached the API but returned no readable answer.")
