@@ -257,7 +257,7 @@ class VoiceSessionController(
                 "Genie will respect Google's retry delay. Further requests are paused for about " +
                     seconds + " seconds."
             }
-            failSession(session, error.message + "\\n\\n" + cooldownMessage)
+            failSession(session, error.message + "\n\n" + cooldownMessage)
         } catch (error: ProviderException) {
             failSession(session, error.message ?: "Gemini request failed. Session stopped.")
         } catch (error: IOException) {
