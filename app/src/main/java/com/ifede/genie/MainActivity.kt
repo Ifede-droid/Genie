@@ -20,12 +20,14 @@ import android.widget.TextView
 import android.widget.ScrollView
 import android.widget.Toast
 import com.ifede.genie.accessibility.GenieAccessibilityService
+import com.ifede.genie.ai.GeminiReasoningProvider
 import com.ifede.genie.overlay.OverlayService
 import com.ifede.genie.security.ApiKeyStore
 
 class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var apiKeyInput: EditText
+    private lateinit var testResult: TextView
     private val apiKeyStore by lazy { ApiKeyStore(this) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -67,7 +69,7 @@ class MainActivity : Activity() {
         apiKeyInput = EditText(this).apply {
             hint = "Google AI Studio API key"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            singleLine = true
+            isSingleLine = true
             textSize = 14f
             importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_NO
         }
@@ -96,6 +98,12 @@ class MainActivity : Activity() {
             Toast.makeText(this, "Saved Gemini API key deleted.", Toast.LENGTH_SHORT).show()
             refreshStatus()
         })
+        root.addView(makeButton("Test Gemini connection") { testGeminiConnection() })
+        testResult = TextView(this).apply {
+            textSize = 13f
+            setPadding(0, dp(6), 0, dp(10))
+        }
+        root.addView(testResult)
 
         root.addView(makeButton("3. Start floating character") { startGenieOverlay() })
         root.addView(makeButton("Stop Genie") {
@@ -125,6 +133,24 @@ class MainActivity : Activity() {
         } else {
             Toast.makeText(this, "Floating-window permission is already granted.", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    private fun testGeminiConnection() {
+        val key = apiKeyStore.read()
+        if (key.isNullOrBlank()) {
+            testResult.text = "Save a Gemini API key before testing."
+            return
+        }
+        testResult.text = "Testing the configured Gemini model..."
+        Thread {
+            val result = runCatching { GeminiReasoningProvider.testConnection(key) }
+            runOnUiThread {
+                testResult.text = result.fold(
+                    onSuccess = { it },
+                    onFailure = { error -> error.message ?: "Gemini connection test failed." }
+                )
+            }
+        }.start()
     }
 
     private fun startGenieOverlay() {

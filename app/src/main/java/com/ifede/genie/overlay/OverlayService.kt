@@ -99,7 +99,7 @@ class OverlayService : Service() {
                 updatePanelVoiceStatus()
             }
 
-            override fun onReply(reply: ReasoningReply, snapshot: ScreenSnapshot) {
+            override fun onReply(reply: ReasoningReply, snapshot: ScreenSnapshot): String {
                 latestVoiceMessage = reply.say
                 latestProposal = ""
                 if (reply.action != null) {
@@ -155,6 +155,7 @@ class OverlayService : Service() {
                     }
                 }
                 updatePanelVoiceStatus()
+                return latestVoiceMessage
             }
 
             override fun onError(message: String) {

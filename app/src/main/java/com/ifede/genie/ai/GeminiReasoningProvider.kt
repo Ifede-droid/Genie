@@ -15,6 +15,7 @@ class GeminiReasoningProvider : ReasoningProvider {
         cancellation: RequestCancellation
     ): ReasoningReply {
         cancellation.throwIfCancelled()
+        GeminiRequestCooldown.checkAvailable()
         val focusedPackage = request.snapshot.packageName.orEmpty()
         if (focusedPackage.contains("systemui", ignoreCase = true) ||
             focusedPackage.contains("permissioncontroller", ignoreCase = true) ||
@@ -31,48 +32,126 @@ class GeminiReasoningProvider : ReasoningProvider {
         }
         val allowedTargets = visibleElements.associateBy { it.id }
         val body = buildRequest(request, visibleElements)
-        val connection = (URL(ENDPOINT).openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"
-            connectTimeout = CONNECT_TIMEOUT_MS
-            readTimeout = READ_TIMEOUT_MS
-            doOutput = true
-            setRequestProperty("Content-Type", "application/json; charset=utf-8")
+        val result = executeWithFallback(apiKey, body, cancellation)
+        cancellation.throwIfCancelled()
+        val generatedText = extractGeneratedText(result.responseBody)
+        val generatedJson = try {
+            JSONObject(generatedText)
+        } catch (_: Exception) {
+            throw ProviderException("Gemini returned text that was not valid Genie JSON. The response was rejected; no action was taken.")
+        }
+        return validateReply(generatedJson, allowedTargets)
+    }
+
+    private data class GeminiCallResult(val responseBody: String, val model: String, val attemptedModels: List<String>)
+
+    private fun executeWithFallback(apiKey: String, body: JSONObject, cancellation: RequestCancellation?): GeminiCallResult {
+        val candidates = mutableListOf(MODEL)
+        val attempted = mutableListOf<String>()
+        var fallbackDiscoveryAttempted = false
+
+        while (attempted.size < MAX_MODEL_ATTEMPTS && attempted.size < candidates.size) {
+            cancellation?.throwIfCancelled()
+            val model = candidates[attempted.size]
+            attempted += model
+            val connection = (URL(modelEndpoint(model)).openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = CONNECT_TIMEOUT_MS
+                readTimeout = READ_TIMEOUT_MS
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                setRequestProperty("x-goog-api-key", apiKey)
+            }
+            cancellation?.attach(connection)
+            try {
+                connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+                cancellation?.throwIfCancelled()
+                val code = connection.responseCode
+                if (code in 200..299) {
+                    val response = connection.inputStream.bufferedReader().use { it.readText() }
+                    cancellation?.throwIfCancelled()
+                    return GeminiCallResult(response, model, attempted.toList())
+                }
+
+                val errorBody = runCatching {
+                    (connection.errorStream ?: connection.inputStream).bufferedReader().use { it.readText() }
+                }.getOrDefault("")
+                val error = GoogleErrorParser.parse(code, errorBody, connection.getHeaderField("Retry-After"))
+                if (code == 429) {
+                    GeminiRequestCooldown.block(error.retryAfterMs)
+                    throw RateLimitException(error.diagnosticMessage, error.retryAfterMs, error.quotaCategory, error.rawResponse)
+                }
+                if (code == 401 || code == 403) {
+                    throw ProviderException("Gemini rejected this API key or its permissions (HTTP " + code + "). " + error.diagnosticMessage)
+                }
+
+                if (GeminiModelFallbackPolicy.isTransientServerError(code)) {
+                    if (!fallbackDiscoveryAttempted) {
+                        fallbackDiscoveryAttempted = true
+                        val remainingSlots = (MAX_MODEL_ATTEMPTS - attempted.size).coerceAtLeast(0)
+                        if (remainingSlots > 0) {
+                            val discovered = listAvailableFlashModels(apiKey, cancellation)
+                                .filter { it !in attempted && it !in candidates }
+                                .take(remainingSlots)
+                            candidates.addAll(discovered)
+                        }
+                    }
+                    if (attempted.size < candidates.size) continue
+                    throw ProviderException(
+                        "Gemini is temporarily unavailable. Models tried: " +
+                            attempted.joinToString(", ") + ". " + error.diagnosticMessage
+                    )
+                }
+                throw ProviderException(error.diagnosticMessage)
+            } finally {
+                cancellation?.attach(null)
+                connection.disconnect()
+            }
+        }
+        throw ProviderException(
+            "No compatible Gemini Flash model was available. Models tried: " +
+                attempted.joinToString(", ")
+        )
+    }
+
+    private fun listAvailableFlashModels(apiKey: String, cancellation: RequestCancellation?): List<String> {
+        val connection = (URL(MODELS_ENDPOINT).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = MODEL_DISCOVERY_TIMEOUT_MS
+            readTimeout = MODEL_DISCOVERY_TIMEOUT_MS
             setRequestProperty("x-goog-api-key", apiKey)
         }
-        cancellation.attach(connection)
+        cancellation?.attach(connection)
         try {
-            cancellation.throwIfCancelled()
-            connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
-            cancellation.throwIfCancelled()
-            val code = connection.responseCode
-            if (code == 429) throw RateLimitException()
-            if (code == 401 || code == 403) throw ProviderException("Gemini rejected the API key. Check the saved key.")
-            if (code !in 200..299) {
-                throw ProviderException(
-                    if (code >= 500) "Gemini is temporarily unavailable. The session has stopped."
-                    else "Gemini request failed (HTTP $code). The session has stopped."
-                )
-            }
-            val response = connection.inputStream.bufferedReader().use { it.readText() }
-            cancellation.throwIfCancelled()
-            val root = JSONObject(response)
-            val candidate = root.optJSONArray("candidates")?.optJSONObject(0)
-                ?: throw ProviderException("Gemini returned no answer. The session has stopped.")
-            val parts = candidate.optJSONObject("content")?.optJSONArray("parts")
-                ?: throw ProviderException("Gemini returned an unreadable answer. The session has stopped.")
-            val text = buildString {
-                for (index in 0 until parts.length()) {
-                    val part = parts.optJSONObject(index) ?: continue
-                    if (part.has("text") && !part.optBoolean("thought", false)) append(part.optString("text"))
+            cancellation?.throwIfCancelled()
+            if (connection.responseCode !in 200..299) return emptyList()
+            val models = JSONObject(connection.inputStream.bufferedReader().use { it.readText() }).optJSONArray("models")
+                ?: return emptyList()
+            val result = mutableListOf<String>()
+            for (index in 0 until models.length()) {
+                val item = models.optJSONObject(index) ?: continue
+                val name = item.optString("name").removePrefix("models/").trim()
+                val methods = item.optJSONArray("supportedGenerationMethods") ?: continue
+                var supported = false
+                for (i in 0 until methods.length()) if (methods.optString(i) == "generateContent") supported = true
+                val normalized = name.lowercase()
+                if (supported && normalized.startsWith("gemini-") && normalized.contains("flash") &&
+                    !normalized.contains("embedding") && !normalized.contains("image") &&
+                    !normalized.contains("live") && !normalized.contains("tts") && name != MODEL) {
+                    result += name
                 }
-            }.trim()
-            if (text.isBlank()) throw ProviderException("Gemini returned an empty answer. The session has stopped.")
-            return validateReply(JSONObject(text), allowedTargets)
+            }
+            return result.distinct()
+        } catch (error: Exception) {
+            if (error is InterruptedException) throw error
+            return emptyList()
         } finally {
-            cancellation.attach(null)
+            cancellation?.attach(null)
             connection.disconnect()
         }
     }
+
+    private fun modelEndpoint(model: String): String = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent"
 
     private fun buildRequest(request: ReasoningRequest, elements: List<ScreenElement>): JSONObject {
         val contents = JSONArray()
@@ -123,6 +202,8 @@ class GeminiReasoningProvider : ReasoningProvider {
                             .put("mimeType", "APPLICATION_JSON")
                             .put("schema", responseSchema())
                     ))
+                    .put("maxOutputTokens", MAX_OUTPUT_TOKENS)
+                    .put("temperature", 0.2)
             )
     }
 
@@ -157,6 +238,32 @@ class GeminiReasoningProvider : ReasoningProvider {
             )
             .put("required", JSONArray().put("heard").put("kind").put("say").put("action"))
             .put("propertyOrdering", JSONArray().put("heard").put("kind").put("say").put("action"))
+    }
+
+    private fun extractGeneratedText(responseBody: String): String {
+        val root = try {
+            JSONObject(responseBody)
+        } catch (_: Exception) {
+            throw ProviderException("Gemini returned an unreadable API response. No action was taken.")
+        }
+        val candidate = root.optJSONArray("candidates")?.optJSONObject(0)
+            ?: throw ProviderException("Gemini returned no answer candidate. No action was taken.")
+        when (candidate.optString("finishReason")) {
+            "MAX_TOKENS" -> throw ProviderException("Gemini's answer was cut off by its output limit. No action was taken.")
+            "SAFETY" -> throw ProviderException("Gemini declined this request for safety reasons. No action was taken.")
+        }
+        val parts = candidate.optJSONObject("content")?.optJSONArray("parts")
+            ?: throw ProviderException("Gemini returned no readable answer parts. No action was taken.")
+        val text = buildString {
+            for (index in 0 until parts.length()) {
+                val part = parts.optJSONObject(index) ?: continue
+                if (!part.optBoolean("thought")) append(part.optString("text"))
+            }
+        }.trim()
+        if (text.isBlank()) {
+            throw ProviderException("Gemini returned an empty answer. No action was taken.")
+        }
+        return text
     }
 
     private fun validateReply(json: JSONObject, allowedTargets: Map<Int, ScreenElement>): ReasoningReply {
@@ -234,9 +341,34 @@ class GeminiReasoningProvider : ReasoningProvider {
     }
 
     companion object {
+        /** Makes one small, non-actioning request to verify this key can use the configured model. */
+        fun testConnection(apiKey: String): String {
+            val provider = GeminiReasoningProvider()
+            val body = JSONObject()
+                .put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().put(
+                    JSONObject().put("text", "Reply with exactly GENIE_CONNECTION_OK.")
+                ))))
+                .put("generationConfig", JSONObject().put("maxOutputTokens", 16))
+            val result = provider.executeWithFallback(apiKey, body, null)
+            val parts = JSONObject(result.responseBody).optJSONArray("candidates")
+                ?.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts")
+                ?: throw ProviderException("Gemini connection reached the model, but it returned no readable text.")
+            val reply = buildString {
+                for (i in 0 until parts.length()) append(parts.optJSONObject(i)?.optString("text").orEmpty())
+            }.trim()
+            if (reply.isBlank()) throw ProviderException("Gemini connection reached the model, but the response was empty.")
+            val note = if (result.attemptedModels.size > 1)
+                " Primary model was unavailable; fallback succeeded after trying " + result.attemptedModels.dropLast(1).joinToString(", ") + "."
+            else ""
+            return "Connection successful. Model used: " + result.model + "." + note + " Response: " + reply
+        }
+
         // Keep the model identifier in one setting.
         const val MODEL = "gemini-3.8-flash"
-        private const val ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models/$MODEL:generateContent"
+        private const val MODELS_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models"
+        private const val MAX_MODEL_ATTEMPTS = GeminiModelFallbackPolicy.MAX_ATTEMPTS
+        private const val MODEL_DISCOVERY_TIMEOUT_MS = 4_000
+        private const val MAX_OUTPUT_TOKENS = 768
         private const val CONNECT_TIMEOUT_MS = 10_000
         private const val READ_TIMEOUT_MS = 25_000
         private const val MAX_HISTORY_TURNS = 3
@@ -247,5 +379,11 @@ class GeminiReasoningProvider : ReasoningProvider {
     }
 }
 
-class RateLimitException : Exception("Gemini rate limit reached.")
-class ProviderException(message: String) : Exception(message)
+class RateLimitException(
+    message: String,
+    val retryAfterMs: Long?,
+    val quotaCategory: String,
+    val rawResponse: String
+) : ProviderException(message)
+
+open class ProviderException(message: String) : Exception(message)
