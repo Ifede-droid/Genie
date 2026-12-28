@@ -32,7 +32,13 @@ class GeminiReasoningProvider : ReasoningProvider {
         )
     }
 
-    private data class GeminiCallResult(val responseBody: String, val model: String, val servedVersion: String?)
+    private data class GeminiCallResult(
+        val responseBody: String,
+        val model: String,
+        val servedVersion: String?,
+        val elapsedMs: Long,
+        val requestId: String?
+    )
     private class ModelUnavailableException(message: String) : ProviderException(message)
 
     /** Only an explicit model-not-found response triggers one alternate-model attempt. */
@@ -63,6 +69,9 @@ class GeminiReasoningProvider : ReasoningProvider {
         body: JSONObject,
         cancellation: RequestCancellation?
     ): GeminiCallResult {
+        val startedAtMs = System.currentTimeMillis()
+        var stage = "opening the connection"
+        var receivedHttpStatus: Int? = null
         val connection = (URL(modelEndpoint(model)).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = CONNECT_TIMEOUT_MS
@@ -77,12 +86,28 @@ class GeminiReasoningProvider : ReasoningProvider {
         cancellation?.attach(connection)
         try {
             cancellation?.throwIfCancelled()
+            val requestBody = JSONObject(body.toString())
+            val generationConfig = requestBody.optJSONObject("generationConfig") ?: JSONObject()
+            when {
+                model.startsWith("gemini-helium") -> {
+                    generationConfig.put("thinkingConfig", JSONObject().put("thinkingLevel", "MINIMAL"))
+                }
+                model.startsWith("gemini-4-hydrogen") -> {
+                    generationConfig.put("thinkingConfig", JSONObject().put("thinkingLevel", "LOW"))
+                }
+            }
+            requestBody.put("generationConfig", generationConfig)
+
+            stage = "sending the request body"
             connection.outputStream.use {
-                it.write(body.toString().toByteArray(Charsets.UTF_8))
+                it.write(requestBody.toString().toByteArray(Charsets.UTF_8))
                 it.flush()
             }
             cancellation?.throwIfCancelled()
+            stage = "waiting for Gemini response headers"
             val code = connection.responseCode
+            receivedHttpStatus = code
+            stage = "reading Gemini response body"
             val responseBody = if (code in 200..299) {
                 connection.inputStream.bufferedReader().use { it.readText() }
             } else {
@@ -112,11 +137,23 @@ class GeminiReasoningProvider : ReasoningProvider {
             } catch (_: Exception) {
                 throw ProviderException("Gemini returned HTTP 200 but its response was not valid JSON.")
             }
-            return GeminiCallResult(responseBody, model, root.optString("modelVersion").takeIf { it.isNotBlank() })
+            return GeminiCallResult(
+                responseBody = responseBody,
+                model = model,
+                servedVersion = root.optString("modelVersion").takeIf { it.isNotBlank() },
+                elapsedMs = System.currentTimeMillis() - startedAtMs,
+                requestId = connection.getHeaderField("x-goog-request-id")
+            )
         } catch (error: ProviderException) {
             throw error
         } catch (error: SocketTimeoutException) {
-            throw ProviderException("Gemini did not respond before the 45-second request limit. No action was taken.")
+            val elapsedSeconds = ((System.currentTimeMillis() - startedAtMs) / 1_000L).coerceAtLeast(1L)
+            val statusNote = receivedHttpStatus?.let { " HTTP status received: $it." }
+                ?: " Google response headers were not received."
+            throw ProviderException(
+                "Gemini model '$model' timed out after ${elapsedSeconds}s while $stage.$statusNote " +
+                    "This does not identify an API-key failure. No action was taken."
+            )
         } catch (error: Exception) {
             if (error is InterruptedException) throw error
             throw ProviderException(
@@ -371,7 +408,7 @@ class GeminiReasoningProvider : ReasoningProvider {
         /** Validates model discovery and text generation, not microphone/audio input. */
         fun testConnection(apiKey: String): String {
             val provider = GeminiReasoningProvider()
-            val model = GeminiModelCatalog.candidates(apiKey, null).firstOrNull()
+            GeminiModelCatalog.candidates(apiKey, null).firstOrNull()
                 ?: throw ProviderException("No usable Gemini model was found for this API key.")
             val body = JSONObject()
                 .put("contents", JSONArray().put(
@@ -392,7 +429,8 @@ class GeminiReasoningProvider : ReasoningProvider {
             }.trim()
             if (reply.isBlank()) throw ProviderException("Gemini text test reached the API but generated an empty answer.")
             val served = result.servedVersion?.let { " Served version: $it." }.orEmpty()
-            return "Model discovery: passed. Text generation: passed. Requested model: ${result.model}.$served Voice audio input is not tested by this button. Response: $reply"
+            val requestIdNote = result.requestId?.let { " Google request ID: $it." }.orEmpty()
+            return "Model discovery: passed. Text generation: passed. Model: ${result.model}. Generation time: ${result.elapsedMs}ms.$served$requestIdNote Voice audio input is not tested by this button. Response: $reply"
         }
     }
 }
