@@ -3,7 +3,7 @@ name: Build Genie debug APK
 on:
   push:
     branches:
-      - fixes/claude-review-screen-approval-speech
+      - '**'
     paths:
       - '**'
   workflow_dispatch:
