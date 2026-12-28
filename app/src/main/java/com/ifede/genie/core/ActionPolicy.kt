@@ -49,8 +49,8 @@ object ActionPolicy {
         if (action.type == GenieActionType.SWIPE) {
             if (swipeValues.any { it == null } ||
                 listOf(action.swipeStartX, action.swipeStartY, action.swipeEndX, action.swipeEndY)
-                    .any { it !in 0..GenieAction.SWIPE_COORDINATE_MAX } ||
-                action.swipeDurationMs !in GenieAction.MIN_SWIPE_DURATION_MS..GenieAction.MAX_SWIPE_DURATION_MS) {
+                    .any { it == null || it !in 0..GenieAction.SWIPE_COORDINATE_MAX } ||
+                action.swipeDurationMs == null || action.swipeDurationMs !in GenieAction.MIN_SWIPE_DURATION_MS..GenieAction.MAX_SWIPE_DURATION_MS) {
                 return ActionResult(ActionResultCode.REJECTED_INPUT, "Swipe coordinates or duration are outside the supported range.")
             }
         } else if (swipeValues.any { it != null }) {
