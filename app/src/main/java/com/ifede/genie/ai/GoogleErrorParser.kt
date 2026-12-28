@@ -7,7 +7,8 @@ import java.time.format.DateTimeFormatter
 data class GoogleApiError(
     val diagnosticMessage: String,
     val retryAfterMs: Long?,
-    val quotaCategory: String
+    val quotaCategory: String,
+    val rawResponse: String
 )
 
 object GoogleErrorParser {
@@ -71,7 +72,7 @@ object GoogleErrorParser {
             if (body.length > MAX_ERROR_BODY_CHARS) append("\n[Google error response truncated for display.]")
             if (raw.isBlank()) append(" Google returned no readable error body.")
         }
-        return GoogleApiError(message, retryAfterMs, category)
+        return GoogleApiError(message, retryAfterMs, category, body)
     }
 
     private fun classifyQuota(signal: String): String {
