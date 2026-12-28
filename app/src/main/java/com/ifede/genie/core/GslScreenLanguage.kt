@@ -72,8 +72,15 @@ object GslScreenLanguage {
         if (snapshot.screenWidth <= 0 || snapshot.screenHeight <= 0) return null
         val px = x * snapshot.screenWidth
         val py = y * snapshot.screenHeight
+        val focusedWindows = snapshot.observedWindows
+            .filter { it.type == "APPLICATION" && it.packageName == snapshot.packageName }
+            .map { it.windowId }.toSet()
         return snapshot.elements.asSequence()
-            .filter { it.bounds != null && (it.clickable || it.editable || it.scrollable) }
+            .filter {
+                it.sourcePackage == snapshot.packageName &&
+                    it.sourceWindowId in focusedWindows &&
+                    it.bounds != null && (it.clickable || it.editable || it.scrollable)
+            }
             .mapNotNull { element ->
                 val b = element.bounds ?: return@mapNotNull null
                 val dx = when {
