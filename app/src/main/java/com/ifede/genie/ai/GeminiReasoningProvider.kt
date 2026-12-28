@@ -255,6 +255,56 @@ class GeminiReasoningProvider : ReasoningProvider {
     }
 
     companion object {
+        /** Makes one small, non-actioning request to verify this key can use the configured model. */
+        fun testConnection(apiKey: String): String {
+            GeminiRequestCooldown.checkAvailable()
+            val connection = (URL(ENDPOINT).openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = CONNECT_TIMEOUT_MS
+                readTimeout = READ_TIMEOUT_MS
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                setRequestProperty("x-goog-api-key", apiKey)
+            }
+            try {
+                val body = JSONObject()
+                    .put("contents", JSONArray().put(
+                        JSONObject().put("parts", JSONArray().put(
+                            JSONObject().put("text", "Reply with exactly GENIE_CONNECTION_OK.")
+                        ))
+                    ))
+                    .put("generationConfig", JSONObject().put("maxOutputTokens", 16))
+                connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+                val code = connection.responseCode
+                if (code !in 200..299) {
+                    val errorBody = runCatching {
+                        (connection.errorStream ?: connection.inputStream)
+                            .bufferedReader().use { it.readText() }
+                    }.getOrDefault("")
+                    val error = GoogleErrorParser.parse(code, errorBody, connection.getHeaderField("Retry-After"))
+                    if (code == 429) {
+                        GeminiRequestCooldown.block(error.retryAfterMs)
+                        throw RateLimitException(error.diagnosticMessage, error.retryAfterMs, error.quotaCategory, error.rawResponse)
+                    }
+                    if (code == 401 || code == 403) {
+                        throw ProviderException("Gemini rejected this API key or its permissions (HTTP $code). " + error.diagnosticMessage)
+                    }
+                    throw ProviderException(error.diagnosticMessage)
+                }
+                val response = connection.inputStream.bufferedReader().use { it.readText() }
+                val parts = JSONObject(response).optJSONArray("candidates")
+                    ?.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts")
+                    ?: throw ProviderException("Gemini connection reached the model, but it returned no readable text.")
+                val reply = buildString {
+                    for (i in 0 until parts.length()) append(parts.optJSONObject(i)?.optString("text").orEmpty())
+                }.trim()
+                if (reply.isBlank()) throw ProviderException("Gemini connection reached the model, but the response was empty.")
+                return "Connection successful. Model: $MODEL. Response: $reply"
+            } finally {
+                connection.disconnect()
+            }
+        }
+
         // Keep the model identifier in one setting.
         const val MODEL = "gemini-3.8-flash"
         private const val ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models/$MODEL:generateContent"
