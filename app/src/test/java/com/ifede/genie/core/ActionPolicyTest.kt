@@ -27,6 +27,32 @@ class ActionPolicyTest {
         assertNull(ActionPolicy.validate(action))
     }
 
+    @Test fun acceptsDirectionalSwipeWithNormalizedCoordinates() {
+        val action = GenieAction(
+            type = GenieActionType.SWIPE,
+            swipeStartX = 500,
+            swipeStartY = 850,
+            swipeEndX = 500,
+            swipeEndY = 150,
+            swipeDurationMs = 350,
+            observationId = 1
+        )
+        assertNull(ActionPolicy.validate(action))
+    }
+
+    @Test fun rejectsOutOfRangeSwipeCoordinates() {
+        val action = GenieAction(
+            type = GenieActionType.SWIPE,
+            swipeStartX = 1200,
+            swipeStartY = 850,
+            swipeEndX = 500,
+            swipeEndY = 150,
+            swipeDurationMs = 350,
+            observationId = 1
+        )
+        assertEquals(ActionResultCode.REJECTED_INPUT, ActionPolicy.validate(action)?.code)
+    }
+
     @Test fun highImpactButtonsRequireApproval() {
         val action = GenieAction(type = GenieActionType.CLICK, targetId = 2, observationId = 1)
         assertTrue(ActionPolicy.requiresConfirmation(action, "Send message"))
