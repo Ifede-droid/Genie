@@ -38,6 +38,7 @@ class GslScreenLanguageTest {
                 ScreenElement(1, "button", "Search", true, false, false,
                     bounds = ScreenBounds(100, 100, 200, 200))
             ),
+            observedWindows = listOf(ObservedWindow("w1", "APPLICATION", "example.app", 1)),
             screenWidth = 1000,
             screenHeight = 1000
         )
