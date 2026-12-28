@@ -21,11 +21,14 @@ internal object GeminiModelCatalog {
     private const val CONNECT_TIMEOUT_MS = 7_000
     private const val READ_TIMEOUT_MS = 7_000
     private const val CACHE_TTL_MS = 5 * 60_000L
+    // Put low-latency Flash models first for an interactive phone assistant.
+    // Keep the newer reasoning models as fallbacks, with their thinking levels
+    // explicitly reduced by GeminiReasoningProvider.
     private val preferredOrder = listOf(
-        "gemini-helium",
-        "gemini-4-hydrogen",
+        "gemini-3.5-flash-lite",
         "gemini-3.8-flash",
-        "gemini-3.5-flash-lite"
+        "gemini-4-hydrogen",
+        "gemini-helium"
     )
 
     @Volatile private var cachedAtMs: Long = 0L
