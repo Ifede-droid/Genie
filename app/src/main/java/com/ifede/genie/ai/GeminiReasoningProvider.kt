@@ -45,13 +45,32 @@ class GeminiReasoningProvider : ReasoningProvider {
             connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
             cancellation.throwIfCancelled()
             val code = connection.responseCode
-            if (code == 429) throw RateLimitException()
-            if (code == 401 || code == 403) throw ProviderException("Gemini rejected the API key. Check the saved key.")
             if (code !in 200..299) {
-                throw ProviderException(
-                    if (code >= 500) "Gemini is temporarily unavailable. The session has stopped."
-                    else "Gemini request failed (HTTP $code). The session has stopped."
+                val errorBody = runCatching {
+                    (connection.errorStream ?: connection.inputStream)
+                        .bufferedReader()
+                        .use { it.readText() }
+                }.getOrDefault("")
+                val googleError = GoogleErrorParser.parse(
+                    code,
+                    errorBody,
+                    connection.getHeaderField("Retry-After")
                 )
+                if (code == 429) {
+                    GeminiRequestCooldown.block(googleError.retryAfterMs)
+                    throw RateLimitException(
+                        googleError.diagnosticMessage,
+                        googleError.retryAfterMs,
+                        googleError.quotaCategory
+                    )
+                }
+                if (code == 401 || code == 403) {
+                    throw ProviderException(
+                        "Gemini rejected this API key or its permissions (HTTP $code). " +
+                            googleError.diagnosticMessage
+                    )
+                }
+                throw ProviderException(googleError.diagnosticMessage)
             }
             val response = connection.inputStream.bufferedReader().use { it.readText() }
             cancellation.throwIfCancelled()
@@ -247,5 +266,10 @@ class GeminiReasoningProvider : ReasoningProvider {
     }
 }
 
-class RateLimitException : Exception("Gemini rate limit reached.")
-class ProviderException(message: String) : Exception(message)
+class RateLimitException(
+    message: String,
+    val retryAfterMs: Long?,
+    val quotaCategory: String
+) : ProviderException(message)
+
+open class ProviderException(message: String) : Exception(message)
