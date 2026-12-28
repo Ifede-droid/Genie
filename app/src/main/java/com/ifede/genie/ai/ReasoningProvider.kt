@@ -10,7 +10,12 @@ data class ConversationTurn(val user: String, val assistant: String)
 data class ProposedAction(
     val type: GenieActionType,
     val targetId: Int?,
-    val text: String?
+    val text: String?,
+    val swipeStartX: Int? = null,
+    val swipeStartY: Int? = null,
+    val swipeEndX: Int? = null,
+    val swipeEndY: Int? = null,
+    val swipeDurationMs: Int? = null
 )
 
 data class ReasoningReply(
@@ -73,22 +78,7 @@ internal fun ScreenSnapshot.focusedAppElements(): List<ScreenElement> {
 }
 
 
-internal fun String.isSensitiveAppPackage(): Boolean {
-    val markers = listOf(
-        "bank", "wallet", "finance", "payment", "paypal", "paytm", "payoneer",
-        "cashapp", "venmo", "wise", "revolut", "monzo", "opay", "kuda",
-        "moniepoint", "palmpay", "paga", "gtbank", "zenith", "accessbank",
-        "firstbank", "fcmb", "fidelity", "stanbic", "cowrywise", "piggyvest",
-        "bamboo", "risevest", "binance", "coinbase", "trustwallet", "metamask",
-        "whatsapp", "telegram", "signal", "messenger", "facebook.orca",
-        "instagram", "snapchat", "discord", "viber", "kakao", "linecorp",
-        "messages", "messaging", "sms", "gmail", "com.google.android.gm",
-        "email", "mail", "outlook", "protonmail", "yahoo.mail", "chat",
-        "twitter", "tiktok", "com.google.android.apps.nbu.paisa", "googlepay",
-        "com.slack", "com.microsoft.teams", "linkedin", "facebook"
-    )
-    return markers.any { marker -> contains(marker, ignoreCase = true) }
-}
+
 
 internal fun List<ScreenElement>.containsSensitiveField(): Boolean {
     val markers = listOf(

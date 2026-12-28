@@ -5,6 +5,7 @@ enum class GenieActionType {
     TYPE_TEXT,
     SCROLL_FORWARD,
     SCROLL_BACKWARD,
+    SWIPE,
     GLOBAL_BACK
 }
 
@@ -13,12 +14,20 @@ data class GenieAction(
     val type: GenieActionType,
     val targetId: Int? = null,
     val text: String? = null,
+    val swipeStartX: Int? = null,
+    val swipeStartY: Int? = null,
+    val swipeEndX: Int? = null,
+    val swipeEndY: Int? = null,
+    val swipeDurationMs: Int? = null,
     val observationId: Long,
     val expectedPackage: String? = null
 ) {
     companion object {
         const val CURRENT_SCHEMA_VERSION = 1
         const val MAX_TEXT_LENGTH = 2000
+        const val SWIPE_COORDINATE_MAX = 1000
+        const val MIN_SWIPE_DURATION_MS = 100
+        const val MAX_SWIPE_DURATION_MS = 1500
     }
 }
 

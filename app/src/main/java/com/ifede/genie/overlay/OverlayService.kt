@@ -118,6 +118,17 @@ class OverlayService : Service() {
                                 observationId = fresh.observationId,
                                 expectedPackage = fresh.packageName
                             ))
+                        } else if (reply.action.type == GenieActionType.SWIPE) {
+                            service.execute(GenieAction(
+                                type = GenieActionType.SWIPE,
+                                swipeStartX = reply.action.swipeStartX,
+                                swipeStartY = reply.action.swipeStartY,
+                                swipeEndX = reply.action.swipeEndX,
+                                swipeEndY = reply.action.swipeEndY,
+                                swipeDurationMs = reply.action.swipeDurationMs,
+                                observationId = fresh.observationId,
+                                expectedPackage = fresh.packageName
+                            ))
                         } else {
                             val oldTarget = snapshot.elements.firstOrNull { it.id == reply.action.targetId }
                             val matches = if (oldTarget == null) emptyList() else fresh.elements.filter { candidate ->
@@ -128,16 +139,25 @@ class OverlayService : Service() {
                                         GenieActionType.CLICK -> candidate.clickable
                                         GenieActionType.TYPE_TEXT -> candidate.editable
                                         GenieActionType.SCROLL_FORWARD, GenieActionType.SCROLL_BACKWARD -> candidate.scrollable
-                                        GenieActionType.GLOBAL_BACK -> false
+                                        GenieActionType.SWIPE, GenieActionType.GLOBAL_BACK -> false
                                     }
                             }
-                            if (matches.size != 1) {
-                                ActionResult(ActionResultCode.REJECTED_TARGET,
-                                    "The original target is no longer uniquely identifiable. Genie did not act.")
+                            // Accessibility IDs are deterministic for an unchanged tree.
+                            // Prefer the same ID when it still describes the same control;
+                            // otherwise accept only one exact semantic match.
+                            val resolvedTarget = matches.firstOrNull { it.id == reply.action.targetId }
+                                ?: matches.singleOrNull()
+                            if (resolvedTarget == null) {
+                                val reason = if (matches.isEmpty()) {
+                                    "Gemini's target is no longer present in the current screen observation."
+                                } else {
+                                    "Several controls match Gemini's target; Genie needs a fresh, unambiguous target."
+                                }
+                                ActionResult(ActionResultCode.REJECTED_TARGET, "$reason No action was taken.")
                             } else {
                                 service.execute(GenieAction(
                                     type = reply.action.type,
-                                    targetId = matches.single().id,
+                                    targetId = resolvedTarget.id,
                                     text = reply.action.text,
                                     observationId = fresh.observationId,
                                     expectedPackage = fresh.packageName
