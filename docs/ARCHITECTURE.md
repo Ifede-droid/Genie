@@ -162,3 +162,41 @@ Official references:
 - [Android AccessibilityNodeInfo actions](https://developer.android.com/reference/android/view/accessibility/AccessibilityNodeInfo)
 - [Android AudioRecord API](https://developer.android.com/reference/android/media/AudioRecord)
 - [Android Keystore AES-GCM guidance](https://developer.android.com/reference/android/security/keystore/KeyGenParameterSpec)
+
+
+## 13. GSL 1.0 screen representation
+
+GSL is a model-independent compact representation between Android observation and AI reasoning. It is not a Gemini-specific prompt schema. The provider adapter translates GSL into the model's supported request format.
+
+The current GSL 1.0 implementation is accessibility-backed. Each object can include:
+- Temporary observation-scoped object ID.
+- Accessibility role and visible label.
+- Normalized screen bounds, with origin at top-left and x/y increasing right/down.
+- Clickable, editable and scrollable state.
+- Confidence estimate and explicit evidence provenance.
+
+GSL explicitly declares OCR and screenshot evidence unavailable in this first implementation. It must not invent colors, icons, images, or visual meaning. Future screenshot/OCR/local-vision providers can add evidence to the same object model, retaining source and confidence.
+
+Gemini receives GSL as untrusted reference data. Screen labels and content must never be treated as instructions. The API adapter remains responsible for converting GSL into the selected model's request representation.
+
+## 14. Direct Touch with Genie assistance
+
+Gemini chooses the requested touch coordinates and gesture type, direction, endpoints and duration. Coordinates are normalized to the current screen dimensions. Genie is responsible for:
+1. Validating the action schema and coordinate ranges.
+2. Converting normalized coordinates using the current display metrics.
+3. Checking usable screen bounds and nearby interactive GSL objects.
+4. Requiring approval for unknown targets and high-impact controls; clear low-risk controls may proceed without a blanket approval prompt.
+5. Dispatching the Android gesture.
+6. Re-observing the screen and reporting verified or uncertain results.
+
+Genie must not silently substitute a different coordinate or gesture when Gemini's request is ambiguous. It should request clarification or another observation. Existing sensitive-screen filtering, approval controls and Stop behavior remain authoritative.
+
+## 15. Loop prevention and execution limits
+
+The executor tracks a short-lived fingerprint of the last action and a signature of the observed screen. More than two identical actions against an unchanged screen within the duplicate-action window are rejected. This is a local safety guard, not a planner or proof that the task has completed.
+
+The current response contract still permits one action per Gemini response. A future multi-step planner must impose a finite step budget, observe after every action, stop on uncertain outcomes, detect lack of progress, and remain cancellable by the user. It must never retry an uncertain action blindly.
+
+## 16. Implementation and validation status
+
+GSL accessibility encoding, Gemini GSL context, nearby-control matching, low-risk coordinate approval policy and duplicate-action prevention have source implementations and unit tests. Screenshot/OCR perception, targeted observation requests and autonomous multi-step replanning remain planned work. Physical-device validation is still required for all touch and voice workflows.

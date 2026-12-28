@@ -3,7 +3,7 @@ name: Build Genie debug APK
 on:
   push:
     branches:
-      - fixes/claude-review-screen-approval-speech
+      - '**'
     paths:
       - '**'
   workflow_dispatch:
@@ -28,6 +28,9 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
+
+      - name: Run unit tests
+        run: gradle --no-daemon :app:testDebugUnitTest
 
       - name: Compile debug APK
         run: gradle --no-daemon :app:assembleDebug

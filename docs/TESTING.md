@@ -107,3 +107,45 @@ Additional regression tests:
 8. Watch an automatic traversal and manually drag during/after it. Confirm traversal stops immediately for manual movement, movement stays within screen bounds, and taps still open the panel.
 9. Confirm opening the panel pauses automatic traversal and closing it allows traversal to resume.
 10. Repeat portrait and landscape. Split-screen remains untestable on devices without split-screen support.
+
+
+## GSL 1.0 and direct-touch assistance
+
+**Source status:** GSL encoding, Gemini GSL context, coordinate-to-nearby-control matching, low-risk direct-touch approval policy and repeated-action guard have source implementations. OCR, screenshot recognition and multi-step replanning remain unimplemented.
+
+### GSL checks
+
+1. Run `:app:testDebugUnitTest` and confirm GSL encoding tests pass.
+2. Observe a non-sensitive app with labelled controls. Confirm GSL includes object IDs, roles, labels, normalized bounds, state, confidence and evidence provenance.
+3. Confirm normalized bounds are within 0.0–1.0 and use top-left origin.
+4. Confirm the current output explicitly says OCR and screenshot evidence are unavailable.
+5. Confirm the model receives GSL as untrusted reference data and no screen label is treated as an instruction.
+6. Confirm the GSL adapter does not include keyboard/system windows or sensitive screen content.
+
+### Direct-touch checks
+
+1. Use a non-sensitive demo screen. Ask Genie to tap a clearly labelled, low-risk control.
+2. Confirm Gemini supplies normalized coordinates and Genie maps them using the current display dimensions.
+3. Confirm a coordinate outside the usable screen area is rejected.
+4. Confirm a coordinate near a labelled low-risk control can proceed without a blanket confirmation prompt.
+5. Confirm a coordinate near Send, Delete, Purchase, Submit or another high-impact control requires approval.
+6. Confirm an ambiguous coordinate with no nearby interactive object requires approval or clarification.
+7. Confirm Genie does not silently change Gemini's coordinates when the target is unclear.
+8. Confirm a swipe or drag uses the requested start/end coordinates and bounded duration.
+9. Confirm Android gesture cancellation is reported as uncertain and is never automatically retried.
+10. Confirm the screen is re-observed after the gesture and that a screen change is not described as semantic success unless the actual result is supported.
+
+### Loop prevention checks
+
+1. Request the same low-risk action repeatedly while the screen remains unchanged.
+2. Confirm no more than two identical actions are accepted inside the duplicate-action window.
+3. Confirm the next identical action is rejected with an explanation that the screen did not change.
+4. Change the screen and confirm the guard can reset for a genuinely new state.
+5. Press Stop during an active voice session and confirm no later stale response can execute an action.
+
+### Not yet covered
+
+- OCR and screenshot-based custom-control interpretation.
+- Gemini-initiated targeted region observations.
+- Bounded multi-step autonomous replanning.
+- Full physical-device regression on Android 13 / Infinix X6525.

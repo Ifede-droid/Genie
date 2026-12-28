@@ -38,4 +38,15 @@ class ActionPolicyTest {
         val action = GenieAction(type = GenieActionType.CLICK, targetId = 2, observationId = 1)
         assertTrue(ActionPolicy.requiresConfirmation(action, null))
     }
+
+    @Test fun clearLowRiskCoordinateTouchDoesNotRequireApproval() {
+        val action = GenieAction(type = GenieActionType.TAP_AT, x = 0.4f, y = 0.5f, observationId = 1)
+        assertFalse(ActionPolicy.requiresConfirmation(action, "Open settings"))
+    }
+
+    @Test fun coordinateTouchOnHighImpactOrUnknownTargetRequiresApproval() {
+        val action = GenieAction(type = GenieActionType.TAP_AT, x = 0.4f, y = 0.5f, observationId = 1)
+        assertTrue(ActionPolicy.requiresConfirmation(action, "Delete account"))
+        assertTrue(ActionPolicy.requiresConfirmation(action, null))
+    }
 }

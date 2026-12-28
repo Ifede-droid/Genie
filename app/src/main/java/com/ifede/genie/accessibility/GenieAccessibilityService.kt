@@ -33,6 +33,10 @@ class GenieAccessibilityService : AccessibilityService() {
     private var lastSnapshot: ScreenSnapshot? = null
     private val targets = mutableMapOf<Int, AccessibilityNodeInfo>()
     private var automationEnabled = true
+    private var lastActionFingerprint: String? = null
+    private var lastActionScreenSignature: String? = null
+    private var repeatedActionCount = 0
+    private var lastActionAtMillis = 0L
     private data class PendingConfirmation(
         val action: GenieAction,
         val packageName: String?,
@@ -243,12 +247,46 @@ class GenieAccessibilityService : AccessibilityService() {
             return ActionResult(ActionResultCode.REJECTED_TARGET, "That target is no longer available.")
         if (action.type == GenieActionType.TYPE_TEXT && node?.isPassword == true)
             return ActionResult(ActionResultCode.REJECTED_INPUT, "Genie will not enter text into password fields.")
-        val label = nodeLabel(node)
+        val coordinateTarget = if (action.type in setOf(
+                GenieActionType.TAP_AT, GenieActionType.LONG_PRESS, GenieActionType.SWIPE, GenieActionType.DRAG
+            )) {
+            val pointX = action.x
+            val pointY = action.y
+            if (pointX != null && pointY != null && lastSnapshot != null)
+                com.ifede.genie.core.GslScreenLanguage.nearestObject(lastSnapshot!!, pointX, pointY)
+            else null
+        } else null
+        val label = nodeLabel(node).ifBlank { coordinateTarget?.label.orEmpty() }
+        val currentScreenSignature = lastSnapshot?.let { snapshot ->
+            snapshot.packageName.orEmpty() + "|" + snapshot.elements.joinToString("|") { "${it.role}:${it.label}" }
+        }.orEmpty()
+        val fingerprint = listOf(
+            action.type.name, action.targetId?.toString().orEmpty(), action.text.orEmpty(),
+            action.x?.let { "%.3f".format(java.util.Locale.US, it) }.orEmpty(),
+            action.y?.let { "%.3f".format(java.util.Locale.US, it) }.orEmpty(),
+            action.endX?.let { "%.3f".format(java.util.Locale.US, it) }.orEmpty(),
+            action.endY?.let { "%.3f".format(java.util.Locale.US, it) }.orEmpty(),
+            action.appName.orEmpty()
+        ).joinToString(":")
+        val now = System.currentTimeMillis()
+        if (fingerprint == lastActionFingerprint && currentScreenSignature == lastActionScreenSignature &&
+            now - lastActionAtMillis <= DUPLICATE_ACTION_WINDOW_MS) {
+            repeatedActionCount++
+        } else {
+            repeatedActionCount = 1
+        }
+        if (repeatedActionCount > MAX_IDENTICAL_ACTIONS_WITHOUT_SCREEN_CHANGE) {
+            return ActionResult(ActionResultCode.REJECTED_INPUT,
+                "Genie stopped a repeated action because the screen has not changed. It will observe again instead of looping.")
+        }
+        lastActionFingerprint = fingerprint
+        lastActionScreenSignature = currentScreenSignature
+        lastActionAtMillis = now
         if (ActionPolicy.requiresConfirmation(action, label) && !approved) {
             pendingConfirmation = PendingConfirmation(
                 action = action,
                 packageName = currentPackage,
-                role = node?.let(::roleFor).orEmpty(),
+                role = node?.let(::roleFor) ?: coordinateTarget?.role.orEmpty(),
                 label = label,
                 text = action.text
             )
@@ -474,6 +512,8 @@ class GenieAccessibilityService : AccessibilityService() {
     companion object {
         private const val VERIFICATION_DELAY_MS = 650L
         private const val APPROVAL_TIMEOUT_MS = 30_000L
+        private const val DUPLICATE_ACTION_WINDOW_MS = 12_000L
+        private const val MAX_IDENTICAL_ACTIONS_WITHOUT_SCREEN_CHANGE = 2
         @Volatile private var instance: GenieAccessibilityService? = null
         fun current(): GenieAccessibilityService? = instance
         fun approveFromOverlay(): ActionResult = instance?.approvePendingAction()

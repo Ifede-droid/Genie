@@ -1,6 +1,6 @@
 # Genie Development Roadmap
 
-A stage is complete only after its source implementation and repeatable validation pass. Source implementation is present for Stages 1–3, but device validation is still outstanding. No APK or release build is to be produced without the user's explicit approval.
+A stage is complete only after its source implementation and repeatable validation pass. Stages 1–3 and the initial Gemini/GSL integration have source implementations, but physical-device validation remains outstanding. CI build success does not prove reliable interaction.
 
 ## Stage 0 — Repository and build foundation
 
@@ -87,3 +87,24 @@ A stage is complete only after its source implementation and repeatable validati
 ## Release gate
 
 A stage is not complete merely because it works once. It must pass repeatable tests, permission-denial tests, Stop tests and failure-recovery tests on representative devices. APK generation requires explicit user permission.
+
+
+## Current GSL and direct-touch implementation
+
+- [x] Define a model-independent GSL 1.0 textual representation.
+- [x] Include object IDs, roles, labels, normalized bounds, state, confidence and evidence provenance.
+- [x] Translate GSL into Gemini request context without coupling the screen model to Gemini's JSON schema.
+- [x] Have Gemini select exact normalized coordinates and gesture parameters.
+- [x] Validate coordinates against screen bounds and use GSL to identify nearby interactive controls.
+- [x] Prevent more than two identical actions against an unchanged screen in the bounded duplicate-action window.
+- [ ] Add local screenshot capture, OCR and visual recognition for custom-rendered controls.
+- [ ] Add Gemini-requested targeted observations and region-level visual descriptions.
+- [ ] Implement bounded multi-step replanning with a hard action limit, progress checks and immediate Stop cancellation.
+- [ ] Verify the complete voice-to-touch loop on the user's Android device.
+
+## Release gate additions
+
+- GSL must accurately label its evidence source; no inferred visual details may be presented as observed facts.
+- Repeated actions must stop when the screen does not change.
+- A changed screen is not automatically proof of semantic success.
+- Multi-step execution, when implemented, must have a finite step budget, per-step observation and a user-visible cancellation path.

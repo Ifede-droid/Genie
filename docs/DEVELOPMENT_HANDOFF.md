@@ -125,3 +125,22 @@ The user requested Gemini as the first voice/reasoning provider, with Groq kept 
 **Implementation status:** Source files and Stage A test documentation have been added on `feature/gemini-voice-stage-a`, based on `feature/observe-underlying-app`. No APK or release has been created. This work has not been compiled or tested by Claude. Stage B is not implemented.
 
 **Stage A acceptance tests:** See `docs/TESTING.md` for the seven core manual checks (including separate missing-key, network and rate-limit cases), plus audio, privacy, state and idle-timeout checks.
+
+
+### 2026-12-28 — GSL and direct-touch assistance
+
+**Type:** User-confirmed product decision and authorized implementation work.
+
+The user selected the direct-touch model (B) with assistance from Genie:
+- Gemini specifies exact touch coordinates, gesture type, duration, direction and movement.
+- Genie validates screen bounds, coordinate scaling, supported gestures, nearby target visibility/obstruction and ambiguous instructions.
+- Genie should not silently replace Gemini's requested action. If the command is ambiguous or appears incorrect, Genie should flag it and request clarification/correction.
+- Genie executes the requested gesture and observes/reports the result so Gemini can decide what to do next.
+- Gemini may issue bounded sequences in a future planner, with Genie checking the screen between actions.
+- Sensitive or irreversible actions retain explicit user confirmation.
+
+**Implementation update:** Branch `feature/gsl-direct-touch-assistance`, PR #4, adds an accessibility-backed GSL 1.0 representation, Gemini GSL context, nearby-control matching, low-risk coordinate touch policy, repeated-action prevention, tests and documentation updates.
+
+**Not yet implemented:** screenshot/OCR/local visual perception, Gemini-requested targeted observations, and bounded multi-step autonomous replanning. GSL 1.0 must explicitly disclose when visual/OCR evidence is unavailable.
+
+**Validation:** GitHub Actions is running unit tests and a debug build. Physical-device validation is still required. Do not merge or describe the system as fully functional until CI and device tests pass.
