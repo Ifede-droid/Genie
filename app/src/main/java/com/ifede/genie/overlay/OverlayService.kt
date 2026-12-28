@@ -118,6 +118,17 @@ class OverlayService : Service() {
                                 observationId = fresh.observationId,
                                 expectedPackage = fresh.packageName
                             ))
+                        } else if (reply.action.type == GenieActionType.SWIPE) {
+                            service.execute(GenieAction(
+                                type = GenieActionType.SWIPE,
+                                swipeStartX = reply.action.swipeStartX,
+                                swipeStartY = reply.action.swipeStartY,
+                                swipeEndX = reply.action.swipeEndX,
+                                swipeEndY = reply.action.swipeEndY,
+                                swipeDurationMs = reply.action.swipeDurationMs,
+                                observationId = fresh.observationId,
+                                expectedPackage = fresh.packageName
+                            ))
                         } else {
                             val oldTarget = snapshot.elements.firstOrNull { it.id == reply.action.targetId }
                             val matches = if (oldTarget == null) emptyList() else fresh.elements.filter { candidate ->
@@ -128,7 +139,7 @@ class OverlayService : Service() {
                                         GenieActionType.CLICK -> candidate.clickable
                                         GenieActionType.TYPE_TEXT -> candidate.editable
                                         GenieActionType.SCROLL_FORWARD, GenieActionType.SCROLL_BACKWARD -> candidate.scrollable
-                                        GenieActionType.GLOBAL_BACK -> false
+                                        GenieActionType.SWIPE, GenieActionType.GLOBAL_BACK -> false
                                     }
                             }
                             if (matches.size != 1) {
