@@ -28,6 +28,7 @@ class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var apiKeyInput: EditText
     private lateinit var testResult: TextView
+    private lateinit var testButton: Button
     private val apiKeyStore by lazy { ApiKeyStore(this) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -98,7 +99,8 @@ class MainActivity : Activity() {
             Toast.makeText(this, "Saved Gemini API key deleted.", Toast.LENGTH_SHORT).show()
             refreshStatus()
         })
-        root.addView(makeButton("Test Gemini connection") { testGeminiConnection() })
+        testButton = makeButton("Test Gemini API (text only)") { testGeminiConnection() }
+        root.addView(testButton)
         testResult = TextView(this).apply {
             textSize = 13f
             setPadding(0, dp(6), 0, dp(10))
@@ -141,13 +143,15 @@ class MainActivity : Activity() {
             testResult.text = "Save a Gemini API key before testing."
             return
         }
-        testResult.text = "Testing the configured Gemini model..."
+        testButton.isEnabled = false
+        testResult.text = "Checking the model catalogue, then sending one small text-only request..."
         Thread {
             val result = runCatching { GeminiReasoningProvider.testConnection(key) }
             runOnUiThread {
+                testButton.isEnabled = true
                 testResult.text = result.fold(
                     onSuccess = { it },
-                    onFailure = { error -> error.message ?: "Gemini connection test failed." }
+                    onFailure = { error -> error.message ?: "Gemini API test failed." }
                 )
             }
         }.start()
