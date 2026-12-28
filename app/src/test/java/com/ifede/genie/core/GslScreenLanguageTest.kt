@@ -36,6 +36,7 @@ class GslScreenLanguageTest {
             observedAtMillis = 1L,
             elements = listOf(
                 ScreenElement(1, "button", "Search", true, false, false,
+                    sourcePackage = "example.app", sourceWindowId = "w1",
                     bounds = ScreenBounds(100, 100, 200, 200))
             ),
             observedWindows = listOf(ObservedWindow("w1", "APPLICATION", "example.app", 1)),
