@@ -31,7 +31,8 @@ data class ReasoningRequest(
     val audioWav: ByteArray?,
     val snapshot: ScreenSnapshot,
     val history: List<ConversationTurn>,
-    val taskContext: String? = null
+    val taskContext: String? = null,
+    val screenJpeg: ByteArray? = null
 )
 
 interface ReasoningProvider {
