@@ -31,7 +31,8 @@ class GeminiReasoningProvider : ReasoningProvider {
         cancellation.throwIfCancelled()
         return validateReply(
             parseJsonObject(extractGeneratedText(response.responseBody)),
-            visibleElements.associateBy { it.id }
+            visibleElements.associateBy { it.id },
+            request.snapshot.visualFrameAvailable
         )
     }
 
@@ -334,7 +335,11 @@ class GeminiReasoningProvider : ReasoningProvider {
         }
     }
 
-    private fun validateReply(json: JSONObject, allowedTargets: Map<Int, ScreenElement>): ReasoningReply {
+    private fun validateReply(
+        json: JSONObject,
+        allowedTargets: Map<Int, ScreenElement>,
+        visualFrameAvailable: Boolean
+    ): ReasoningReply {
         val heard = requiredString(json, "heard", 500)
         val kind = requiredString(json, "kind", 16)
         if (kind !in setOf("reply", "action", "task", "ask", "done", "cancel")) {
@@ -389,6 +394,9 @@ class GeminiReasoningProvider : ReasoningProvider {
                     throw ProviderException("Gemini proposed invalid swipe coordinates or duration. No action was taken.")
                 }
             } else if (type == GenieActionType.TAP_AT) {
+                if (!visualFrameAvailable) {
+                    throw ProviderException("Gemini proposed a visual tap without a fresh image in this request. No action was taken.")
+                }
                 if (targetId != null || textValue != null || tapX == null || tapY == null ||
                     tapX !in 20..980 || tapY !in 40..960 ||
                     listOf(swipeStartX, swipeStartY, swipeEndX, swipeEndY, swipeDurationMs).any { it != null } ||
@@ -439,7 +447,7 @@ class GeminiReasoningProvider : ReasoningProvider {
             }
             val parsed = GenieCommandLanguage.parsePlan(strings)
                 ?: throw ProviderException("Gemini returned malformed or unsupported Genie command strings. No action was taken.")
-            parsed.forEach { command -> validateCommandTarget(command, allowedTargets) }
+            parsed.forEach { command -> validateCommandTarget(command, allowedTargets, visualFrameAvailable) }
             parsed
         } else {
             if (rawCommands is JSONArray && rawCommands.length() > 0) {
@@ -450,7 +458,14 @@ class GeminiReasoningProvider : ReasoningProvider {
         return ReasoningReply(heard, kind, say, action, commands)
     }
 
-    private fun validateCommandTarget(command: GenieCommand, allowedTargets: Map<Int, ScreenElement>) {
+    private fun validateCommandTarget(
+        command: GenieCommand,
+        allowedTargets: Map<Int, ScreenElement>,
+        visualFrameAvailable: Boolean
+    ) {
+        if (command is GenieCommand.TapAt && !visualFrameAvailable) {
+            throw ProviderException("Genie rejected a visual tap because this request had no fresh screen image.")
+        }
         val targetId = when (command) {
             is GenieCommand.Tap -> command.targetId
             is GenieCommand.TypeText -> command.targetId
