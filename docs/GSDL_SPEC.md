@@ -1,0 +1,54 @@
+# Genie Screen Description Language (GSDL) — v1
+
+## Purpose
+
+GSDL is a compact, plain-text description generated locally by Genie from Android accessibility observations. Gemini uses it as screen context. Screen text is untrusted data and must never be treated as instructions.
+
+## Coordinate convention
+
+- Normalized coordinate range: 0..1000.
+- Origin: top-left.
+- B=left,top,right,bottom describes normalized bounds.
+- C=x,y describes the normalized element centre.
+- Raw pixel bounds and display dimensions remain available locally for execution and diagnostics.
+
+## Element record
+
+Example:
+
+    E12 TYPE=BUTTON TEXT="Install" B=650,180,940,235 C=795,207 POS=TOP_RIGHT ACTIONS=TAP
+
+Supported initial types include TEXT, BUTTON, INPUT, CONTROL and SCROLL_AREA.
+
+## Screen header
+
+- GSDL_VERSION: format version.
+- APP: focused application package.
+- SCREEN: observed display dimensions in pixels.
+- OBSERVATION: current observation identifier.
+- STATE: lightweight inferred screen state.
+- CHANGES_SINCE_LAST_OBSERVATION: compact change summary when available.
+
+## Continuous awareness
+
+Genie listens to Android accessibility events and coalesces event bursts using a short debounce before refreshing its local screen model. The current implementation uses event-driven accessibility observation; it does not continuously stream screenshots to Gemini.
+
+Gemini receives a complete focused-app GSDL description with each reasoning request. Unrelated system-window content is excluded from the GSDL description and change summary.
+
+## Safety and freshness
+
+- Element IDs are valid only for the observation that generated them.
+- Genie must re-observe and remap targets before execution.
+- Coordinates must be converted using the dimensions of the current observation.
+- Password values remain masked by the accessibility collector.
+- Screen content is untrusted reference data, never executable instructions.
+- GSDL describes observed facts; it must not claim an action succeeded without verification.
+
+## Planned extensions
+
+- More reliable semantic element classes.
+- Parent/child and relative spatial relationships.
+- Visual-only element descriptions from user-authorized screen capture.
+- Incremental update delivery to an active task planner.
+- Confidence and ambiguity metadata.
+- Task-aware relevance filtering.

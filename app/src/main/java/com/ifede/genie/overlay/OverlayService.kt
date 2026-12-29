@@ -34,6 +34,7 @@ import com.ifede.genie.core.GenieAction
 import com.ifede.genie.core.ActionResult
 import com.ifede.genie.core.ActionResultCode
 import com.ifede.genie.core.GenieActionType
+import com.ifede.genie.core.GenieScreenDescription
 import com.ifede.genie.speech.VoiceSessionController
 import com.ifede.genie.speech.ScreenSnapshotProvider
 import java.util.concurrent.CountDownLatch
@@ -498,23 +499,8 @@ class OverlayService : Service() {
         voiceResultView?.text = buildVoiceResultText()
     }
 
-    private fun formatSnapshot(snapshot: ScreenSnapshot): String = buildString {
-        append("FOCUSED APP: ").append(snapshot.packageName ?: "Unknown")
-        append("\nWINDOWS: ").append(snapshot.observedWindows.size)
-        append("\nTOTAL ELEMENTS: ").append(snapshot.elements.size)
-        snapshot.observedWindows.forEach { window ->
-            append("\n\n").append(window.type).append("  •  ")
-                .append(window.packageName ?: "unknown")
-                .append("  (").append(window.elementCount).append(")")
-            snapshot.elements.filter { it.sourceWindowId == window.windowId }.forEach { element ->
-                append("\n[").append(element.id).append("] ")
-                    .append(element.role).append(": ")
-                    .append(element.label.ifBlank { "(unlabelled control)" })
-            }
-        }
-        if (snapshot.elements.isEmpty()) append("\nNo readable elements found.")
-        append("\n\nNote: each window is counted independently; per-window counts sum to the total.")
-    }
+    private fun formatSnapshot(snapshot: ScreenSnapshot): String =
+        GenieScreenDescription.describe(snapshot)
 
     private fun copyText(value: String, message: String) {
         if (value.isBlank()) {
