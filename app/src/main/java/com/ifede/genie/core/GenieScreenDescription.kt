@@ -7,7 +7,7 @@ data class ScreenBounds(val left: Int, val top: Int, val right: Int, val bottom:
 
 /** Compact model-readable screen format. Coordinates are normalized to 0..1000. */
 object GenieScreenDescription {
-    const val VERSION = 1
+    const val VERSION = 2
     private const val MAX_COORD = 1000
 
     fun describe(snapshot: ScreenSnapshot, limit: Int = 100): String = buildString {
@@ -15,6 +15,8 @@ object GenieScreenDescription {
         append("\nAPP: ").append(snapshot.packageName ?: "unknown")
         append("\nSCREEN: ").append(snapshot.screenWidthPx).append('x').append(snapshot.screenHeightPx)
         append("\nOBSERVATION: ").append(snapshot.observationId)
+        append("\nVISUAL_FRAME: ").append(if (snapshot.visualFrameAvailable) "AVAILABLE" else "UNAVAILABLE")
+        append("\nWINDOWS: ").append(snapshot.observedWindows.size)
         append("\nSTATE: ").append(inferState(snapshot))
         snapshot.changeSummary?.takeIf { it.isNotBlank() }?.let {
             append("\nCHANGES_SINCE_LAST_OBSERVATION: ").append(it)
