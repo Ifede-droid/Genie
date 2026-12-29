@@ -49,7 +49,11 @@ object GenieCommandLanguage {
 
     fun parsePlan(rawCommands: List<String>): List<GenieCommand>? {
         if (rawCommands.isEmpty() || rawCommands.size > MAX_COMMANDS) return null
-        val parsed = rawCommands.map { parse(it) ?: return null }
+        val parsed = mutableListOf<GenieCommand>()
+        for (raw in rawCommands) {
+            val command = parse(raw) ?: return null
+            parsed += command
+        }
         val endIndex = parsed.indexOfFirst { it == GenieCommand.End }
         if (endIndex >= 0 && endIndex != parsed.lastIndex) return null
         return parsed
