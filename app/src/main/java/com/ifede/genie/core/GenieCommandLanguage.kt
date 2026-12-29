@@ -2,6 +2,7 @@ package com.ifede.genie.core
 
 sealed class GenieCommand {
     data class Tap(val targetId: Int) : GenieCommand()
+    data class TapAt(val x: Int, val y: Int, val description: String) : GenieCommand()
     data class TypeText(val targetId: Int, val text: String) : GenieCommand()
     data class ScrollForward(val targetId: Int) : GenieCommand()
     data class ScrollBackward(val targetId: Int) : GenieCommand()
@@ -25,6 +26,16 @@ object GenieCommandLanguage {
         fun coordinate(value: String): Int? = value.toIntOrNull()?.takeIf { it in 0..1000 }
         return when (parts[0].uppercase()) {
             "TAP" -> if (parts.size == 2) positiveId(parts[1])?.let { GenieCommand.Tap(it) } else null
+            "TAP_AT" -> {
+                val values = raw.trim().split('|', limit = 4)
+                if (values.size != 4) null else {
+                    val x = coordinate(values[1])
+                    val y = coordinate(values[2])
+                    val description = values[3].trim()
+                    if (x == null || y == null || description.isBlank() || description.length > 80) null
+                    else GenieCommand.TapAt(x, y, description)
+                }
+            }
             "TYPE" -> if (parts.size == 3 && parts[2].isNotEmpty() && parts[2].length <= 2000) positiveId(parts[1])?.let { GenieCommand.TypeText(it, parts[2]) } else null
             "SCROLL_FORWARD" -> if (parts.size == 2) positiveId(parts[1])?.let { GenieCommand.ScrollForward(it) } else null
             "SCROLL_BACKWARD" -> if (parts.size == 2) positiveId(parts[1])?.let { GenieCommand.ScrollBackward(it) } else null
