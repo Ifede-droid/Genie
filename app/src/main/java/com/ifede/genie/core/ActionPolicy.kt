@@ -43,8 +43,8 @@ object ActionPolicy {
             }
             GenieActionType.TAP_AT -> {
                 if (action.targetId != null || action.tapX == null || action.tapY == null ||
-                    action.tapX !in 0..GenieAction.SWIPE_COORDINATE_MAX ||
-                    action.tapY !in 0..GenieAction.SWIPE_COORDINATE_MAX ||
+                    action.tapX !in 20..980 ||
+                    action.tapY !in 40..960 ||
                     action.tapDescription.isNullOrBlank() || action.tapDescription.length > 80) {
                     return ActionResult(ActionResultCode.REJECTED_INPUT, "Coordinate tap needs valid normalized coordinates and a short target description.")
                 }
