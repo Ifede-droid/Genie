@@ -534,7 +534,10 @@ class GenieAccessibilityService : AccessibilityService() {
     private fun dispatchTap(node: AccessibilityNodeInfo): Boolean {
         val bounds = Rect()
         node.getBoundsInScreen(bounds)
-        if (bounds.isEmpty || bounds.width() <= 0 || bounds.height() <= 0) return false
+        val width = resources.displayMetrics.widthPixels.coerceAtLeast(1)
+        val height = resources.displayMetrics.heightPixels.coerceAtLeast(1)
+        if (!bounds.intersect(0, 0, width, height) ||
+            bounds.width() <= 0 || bounds.height() <= 0) return false
         val x = bounds.exactCenterX()
         val y = bounds.exactCenterY()
         return dispatchPathGesture(x, y, x + 1f, y + 1f, TAP_DURATION_MS)
@@ -543,7 +546,10 @@ class GenieAccessibilityService : AccessibilityService() {
     private fun dispatchScroll(node: AccessibilityNodeInfo, forward: Boolean): Boolean {
         val bounds = Rect()
         node.getBoundsInScreen(bounds)
-        if (bounds.width() < MIN_GESTURE_REGION_PX || bounds.height() < MIN_GESTURE_REGION_PX) return false
+        val width = resources.displayMetrics.widthPixels.coerceAtLeast(1)
+        val height = resources.displayMetrics.heightPixels.coerceAtLeast(1)
+        if (!bounds.intersect(0, 0, width, height) ||
+            bounds.width() < MIN_GESTURE_REGION_PX || bounds.height() < MIN_GESTURE_REGION_PX) return false
         val x = bounds.exactCenterX()
         val inset = (bounds.height() * 0.22f).coerceAtMost(bounds.height() / 3f)
         val top = bounds.top + inset
