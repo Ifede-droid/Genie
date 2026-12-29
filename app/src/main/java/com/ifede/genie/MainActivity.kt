@@ -115,7 +115,7 @@ class MainActivity : Activity() {
             refreshStatus()
         })
         val note = TextView(this).apply {
-            text = "Privacy: Genie sends the focused app's accessibility description and may attach a recent screen image during an active request. Image capture is withheld when sensitive accessibility fields or non-application windows are detected. App content can still contain private information, so avoid using Genie on screens with secrets or personal data. Your API key is encrypted with Android Keystore and is not logged."
+            text = "Testing: Genie may attach a recent screen image during an active request, including while the keyboard or ordinary system overlays are visible. Images are still withheld when sensitive accessibility fields are detected or multiple apps are visible. App content can still contain private information; avoid testing on screens with secrets. Your API key remains encrypted with Android Keystore and is not logged."
             textSize = 12f
             setPadding(0, dp(22), 0, 0)
         }
