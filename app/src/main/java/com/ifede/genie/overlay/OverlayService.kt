@@ -35,6 +35,12 @@ import com.ifede.genie.core.ActionResult
 import com.ifede.genie.core.ActionResultCode
 import com.ifede.genie.core.GenieActionType
 import com.ifede.genie.core.GenieScreenDescription
+import com.ifede.genie.core.GenieCommand
+import com.ifede.genie.core.GenieTaskEngine
+import com.ifede.genie.core.GenieTaskExecutor
+import com.ifede.genie.core.GenieTaskPlan
+import com.ifede.genie.core.GenieTaskProgress
+import com.ifede.genie.core.GenieTaskState
 import com.ifede.genie.speech.VoiceSessionController
 import com.ifede.genie.speech.ScreenSnapshotProvider
 import java.util.concurrent.CountDownLatch
@@ -57,6 +63,7 @@ class OverlayService : Service() {
     private var voiceState = "Idle"
     private var latestVoiceMessage = "Tap the character to start a voice session."
     private var latestProposal = ""
+    private var taskEngine: GenieTaskEngine? = null
     private var lastDisplayedSnapshot: ScreenSnapshot? = null
     private var travelAnimator: ValueAnimator? = null
     private var lastManualMoveAt = 0L
@@ -103,6 +110,11 @@ class OverlayService : Service() {
             override fun onReply(reply: ReasoningReply, snapshot: ScreenSnapshot): String {
                 latestVoiceMessage = reply.say
                 latestProposal = ""
+                if (reply.kind == "task" && reply.commands.isNotEmpty()) {
+                    val taskMessage = startTask(reply, snapshot)
+                    updatePanelVoiceStatus()
+                    return taskMessage
+                }
                 if (reply.action != null) {
                     val service = GenieAccessibilityService.current()
                     val result = if (service == null) {
@@ -188,6 +200,123 @@ class OverlayService : Service() {
         })
         showBubble()
         handler.postDelayed(autoTravel, 12000L)
+    }
+
+    private fun startTask(reply: ReasoningReply, snapshot: ScreenSnapshot): String {
+        val service = GenieAccessibilityService.current()
+        if (service == null) {
+            latestProposal = "Task was not started: accessibility service is unavailable."
+            return latestProposal
+        }
+        val engine = GenieTaskEngine(
+            schedule = { delay, block -> handler.postDelayed(block, delay) },
+            executor = object : GenieTaskExecutor {
+                override fun execute(command: GenieCommand, completion: (ActionResult) -> Unit) {
+                    executeTaskCommand(service, snapshot, command, completion)
+                }
+                override fun approvePending(completion: (ActionResult) -> Unit) {
+                    service.approvePendingAction(completion)
+                }
+            },
+            onProgress = { progress ->
+                handler.post {
+                    latestVoiceMessage = progress.message
+                    latestProposal = "Task: ${progress.goal}\nProgress: ${progress.currentStep}/${progress.totalSteps}\nState: ${progress.state}"
+                    updatePanelVoiceStatus()
+                }
+            }
+        )
+        val plan = GenieTaskPlan(
+            id = "task-" + System.currentTimeMillis(),
+            goal = reply.heard,
+            commands = reply.commands
+        )
+        if (!engine.start(plan)) {
+            latestProposal = "Genie could not start this task plan."
+            return latestProposal
+        }
+        taskEngine?.cancel()
+        taskEngine = engine
+        latestProposal = "Task: ${reply.heard}\nCommands: ${reply.commands.size}\nState: RUNNING"
+        return "Starting the task. Genie will verify each step before continuing."
+    }
+
+    private fun executeTaskCommand(
+        service: GenieAccessibilityService,
+        sourceSnapshot: ScreenSnapshot,
+        command: GenieCommand,
+        completion: (ActionResult) -> Unit
+    ) {
+        if (command == GenieCommand.Observe) {
+            val fresh = service.observeScreen()
+            completion(ActionResult(ActionResultCode.VERIFIED, "Screen observed: " + (fresh.packageName ?: "unknown app")))
+            return
+        }
+        val type: GenieActionType
+        val targetId: Int?
+        val text: String?
+        var swipeStartX: Int? = null
+        var swipeStartY: Int? = null
+        var swipeEndX: Int? = null
+        var swipeEndY: Int? = null
+        var swipeDurationMs: Int? = null
+        when (command) {
+            is GenieCommand.Tap -> { type = GenieActionType.CLICK; targetId = command.targetId; text = null }
+            is GenieCommand.TypeText -> { type = GenieActionType.TYPE_TEXT; targetId = command.targetId; text = command.text }
+            is GenieCommand.ScrollForward -> { type = GenieActionType.SCROLL_FORWARD; targetId = command.targetId; text = null }
+            is GenieCommand.ScrollBackward -> { type = GenieActionType.SCROLL_BACKWARD; targetId = command.targetId; text = null }
+            is GenieCommand.Swipe -> {
+                type = GenieActionType.SWIPE; targetId = null; text = null
+                swipeStartX = command.startX; swipeStartY = command.startY
+                swipeEndX = command.endX; swipeEndY = command.endY; swipeDurationMs = command.durationMs
+            }
+            GenieCommand.Back -> { type = GenieActionType.GLOBAL_BACK; targetId = null; text = null }
+            is GenieCommand.Wait, GenieCommand.Observe, GenieCommand.End -> {
+                completion(ActionResult(ActionResultCode.SUCCESS, "Command completed.")); return
+            }
+        }
+        val fresh = service.observeScreen()
+        if (fresh.packageName != sourceSnapshot.packageName) {
+            completion(ActionResult(ActionResultCode.REJECTED_PACKAGE, "The active app changed. Task paused; Gemini must re-evaluate the new screen."))
+            return
+        }
+        val resolvedTargetId = if (targetId == null) null else {
+            val original = sourceSnapshot.elements.firstOrNull { it.id == targetId }
+            if (original == null) {
+                completion(ActionResult(ActionResultCode.REJECTED_TARGET, "Task target was not present in the original screen observation."))
+                return
+            }
+            val matches = fresh.elements.filter { candidate ->
+                candidate.sourcePackage == fresh.packageName && candidate.visible && candidate.enabled &&
+                    candidate.role == original.role && candidate.label == original.label &&
+                    when (type) {
+                        GenieActionType.CLICK -> candidate.clickable
+                        GenieActionType.TYPE_TEXT -> candidate.editable
+                        GenieActionType.SCROLL_FORWARD, GenieActionType.SCROLL_BACKWARD -> candidate.scrollable
+                        else -> false
+                    }
+            }
+            (matches.firstOrNull { it.id == targetId } ?: matches.singleOrNull())?.id
+                ?: run {
+                    completion(ActionResult(ActionResultCode.REJECTED_TARGET, "Task target is no longer uniquely visible. Task stopped rather than guessing."))
+                    return
+                }
+        }
+        service.execute(
+            GenieAction(
+                type = type,
+                targetId = resolvedTargetId,
+                text = text,
+                swipeStartX = swipeStartX,
+                swipeStartY = swipeStartY,
+                swipeEndX = swipeEndX,
+                swipeEndY = swipeEndY,
+                swipeDurationMs = swipeDurationMs,
+                observationId = fresh.observationId,
+                expectedPackage = fresh.packageName
+            ),
+            completion
+        )
     }
 
     private fun startAsForeground() {
@@ -462,10 +591,16 @@ class OverlayService : Service() {
         })
         val actionRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         actionRow.addView(makeButton("Approve") {
-            val result = GenieAccessibilityService.approveFromOverlay()
-            Toast.makeText(this@OverlayService, result.message, Toast.LENGTH_SHORT).show()
+            val activeTask = taskEngine
+            if (activeTask != null && activeTask.currentState() == GenieTaskState.WAITING_FOR_APPROVAL) {
+                activeTask.approvePending()
+            } else {
+                val result = GenieAccessibilityService.approveFromOverlay()
+                Toast.makeText(this@OverlayService, result.message, Toast.LENGTH_SHORT).show()
+            }
         }, LinearLayout.LayoutParams(0, dp(36), 1f))
         actionRow.addView(makeButton("Stop") {
+            taskEngine?.cancel()
             voiceController?.stop()
             GenieAccessibilityService.stopFromOverlay()
             Toast.makeText(this@OverlayService, "Genie voice and automation stopped.", Toast.LENGTH_SHORT).show()
@@ -544,6 +679,7 @@ class OverlayService : Service() {
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
         travelAnimator?.cancel()
+        taskEngine?.cancel()
         voiceController?.shutdown()
         ScreenSnapshotProvider.current = { null }
         removePanel()
