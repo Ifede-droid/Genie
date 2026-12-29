@@ -35,11 +35,12 @@ class GenieAccessibilityService : AccessibilityService() {
     private val screenObservationRunnable = Runnable {
         if (!automationEnabled) return@Runnable
         runCatching {
+            val previous = latestAwarenessSnapshot
             val fresh = observeForReasoning()
-            val change = GenieScreenDescription.diff(latestAwarenessSnapshot, fresh)
-            latestAwarenessSummary = mergeScreenChanges(latestAwarenessSummary, change)
+            val change = GenieScreenDescription.diff(previous, fresh)
+            latestAwarenessSummary = change
             latestAwarenessSnapshot = fresh
-            latestAwarenessDescription = GenieScreenDescription.describe(fresh.copy(changeSummary = latestAwarenessSummary))
+            latestAwarenessDescription = GenieScreenDescription.describe(fresh.copy(changeSummary = change))
         }
     }
     private val targets = mutableMapOf<Int, AccessibilityNodeInfo>()
@@ -230,7 +231,18 @@ class GenieAccessibilityService : AccessibilityService() {
 
     fun execute(action: GenieAction): ActionResult = executeInternal(action, false)
 
-    private fun executeInternal(action: GenieAction, approved: Boolean): ActionResult {
+    /** Callback fires only after post-action verification, or immediately for a rejected/paused action. */
+    fun execute(action: GenieAction, completion: (ActionResult) -> Unit): ActionResult {
+        val result = executeInternal(action, false, completion)
+        if (result.code != ActionResultCode.EXECUTED_PENDING_VERIFICATION) completion(result)
+        return result
+    }
+
+    private fun executeInternal(
+        action: GenieAction,
+        approved: Boolean,
+        onVerified: ((ActionResult) -> Unit)? = null
+    ): ActionResult {
         if (!automationEnabled) return ActionResult(ActionResultCode.STOPPED, "Genie automation is stopped.")
         ActionPolicy.validate(action)?.let { return it }
         if (action.observationId != currentObservationId || lastSnapshot?.observationId != action.observationId)
@@ -240,6 +252,8 @@ class GenieAccessibilityService : AccessibilityService() {
         val node = action.targetId?.let { targets[it] }
         if (action.type !in setOf(GenieActionType.GLOBAL_BACK, GenieActionType.SWIPE) && node == null)
             return ActionResult(ActionResultCode.REJECTED_TARGET, "That target is no longer available.")
+        if (node != null && (!node.isVisibleToUser || !node.isEnabled))
+            return ActionResult(ActionResultCode.REJECTED_TARGET, "The selected control is hidden or disabled.")
         if (action.type == GenieActionType.TYPE_TEXT && node?.isPassword == true)
             return ActionResult(ActionResultCode.REJECTED_INPUT, "Genie will not enter text into password fields.")
         val label = node?.let { it.text?.toString() ?: it.contentDescription?.toString() }
@@ -252,7 +266,7 @@ class GenieAccessibilityService : AccessibilityService() {
         pendingConfirmation = null
         lastVerification = ActionResult(ActionResultCode.EXECUTED_PENDING_VERIFICATION,
             "Action started. Genie is checking the screen; it will not automatically retry.")
-        handler.postDelayed({ verifyAfterAction(action, before) }, VERIFICATION_DELAY_MS)
+        handler.postDelayed({ verifyAfterAction(action, before, onVerified) }, VERIFICATION_DELAY_MS)
         return lastVerification!!
     }
 
@@ -283,19 +297,28 @@ class GenieAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun verifyAfterAction(action: GenieAction, before: ScreenSnapshot?) {
-        if (!automationEnabled) return
+    private fun verifyAfterAction(
+        action: GenieAction,
+        before: ScreenSnapshot?,
+        onVerified: ((ActionResult) -> Unit)? = null
+    ) {
+        if (!automationEnabled) {
+            onVerified?.invoke(ActionResult(ActionResultCode.STOPPED, "Genie automation is stopped."))
+            return
+        }
         val after = observeScreen()
         val changed = before != null && (before.packageName != after.packageName ||
-            before.elements.map { it.role to it.label } != after.elements.map { it.role to it.label })
+            before.elements.map { Triple(it.role, it.label, it.bounds) } != after.elements.map { Triple(it.role, it.label, it.bounds) })
         val verified = when (action.type) {
             GenieActionType.TYPE_TEXT -> after.elements.any { it.label == action.text || it.label.contains(action.text.orEmpty()) }
             else -> changed
         }
-        lastVerification = if (verified)
-            ActionResult(ActionResultCode.VERIFIED, "The screen changed as expected. Check the current screen before continuing.")
+        val result = if (verified)
+            ActionResult(ActionResultCode.VERIFIED, "The action result was verified.")
         else ActionResult(ActionResultCode.VERIFICATION_UNCERTAIN, "The action was accepted, but its result could not be confirmed. No retry was made.")
-        Toast.makeText(this, lastVerification?.message, Toast.LENGTH_SHORT).show()
+        lastVerification = result
+        onVerified?.invoke(result)
+        Toast.makeText(this, result.message, Toast.LENGTH_SHORT).show()
     }
 
     fun pendingActionSummary(): String {
@@ -307,11 +330,15 @@ class GenieAccessibilityService : AccessibilityService() {
         return "App: ${currentPackage ?: "unknown"}\nAction: ${action.type.name}\nTarget: ${label.ifBlank { "Unlabelled control" }}"
     }
 
-    fun approvePendingAction(): ActionResult {
+    fun approvePendingAction(): ActionResult = approvePendingAction(null)
+
+    fun approvePendingAction(completion: ((ActionResult) -> Unit)?): ActionResult {
         val action = pendingConfirmation
             ?: return ActionResult(ActionResultCode.REJECTED_INPUT, "There is no action waiting for approval.")
         pendingConfirmation = null
-        return executeInternal(action, true)
+        val result = executeInternal(action, true, completion)
+        if (completion != null && result.code != ActionResultCode.EXECUTED_PENDING_VERIFICATION) completion(result)
+        return result
     }
 
     fun stopAutomation() {
@@ -333,6 +360,15 @@ class GenieAccessibilityService : AccessibilityService() {
         fun current(): GenieAccessibilityService? = instance
         fun approveFromOverlay(): ActionResult = instance?.approvePendingAction()
             ?: ActionResult(ActionResultCode.SERVICE_UNAVAILABLE, "Accessibility service is unavailable.")
+        fun approveFromOverlay(completion: (ActionResult) -> Unit): ActionResult {
+            val service = instance
+            if (service == null) {
+                val result = ActionResult(ActionResultCode.SERVICE_UNAVAILABLE, "Accessibility service is unavailable.")
+                completion(result)
+                return result
+            }
+            return service.approvePendingAction(completion)
+        }
         fun pendingSummary(): String = instance?.pendingActionSummary()
             ?: "Genie screen observation is unavailable."
         fun stopFromOverlay() { instance?.stopAutomation() }
