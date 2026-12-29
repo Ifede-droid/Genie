@@ -7,7 +7,7 @@ Genie is an Android voice assistant with a movable floating character. Gemini in
 - Kotlin Android app, minimum API 26, compile/target SDK 35.
 - Encrypted Gemini API-key storage using Android Keystore.
 - Voice capture with adaptive voice activity detection, WAV conversion, Gemini requests and text-to-speech.
-- Dynamic Gemini model discovery and explicit unavailable-model fallback.
+- Dynamic Gemini model discovery with bounded fallback for unavailable models and transient upstream 5xx errors; quota/authentication errors do not fan out.
 - Event-driven accessibility observation and compact GSDL v2 descriptions.
 - Android 11+ screenshot capture for visual context during user-started reasoning/task requests.
 - GCL v1 commands: TAP, TAP_AT, TYPE, SCROLL_FORWARD, SCROLL_BACKWARD, SWIPE, BACK, HOME, WAIT, OBSERVE and END.
