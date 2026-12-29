@@ -310,7 +310,7 @@ class GenieAccessibilityService : AccessibilityService() {
         if (bounds.isEmpty || bounds.width() <= 0 || bounds.height() <= 0) return false
         val x = bounds.exactCenterX()
         val y = bounds.exactCenterY()
-        return dispatchPathGesture(x, y, x, y, TAP_DURATION_MS)
+        return dispatchPathGesture(x, y, x + 1f, y + 1f, TAP_DURATION_MS)
     }
 
     private fun dispatchScroll(node: AccessibilityNodeInfo, forward: Boolean): Boolean {
