@@ -163,7 +163,6 @@ class OverlayService : Service() {
                                         GenieActionType.TYPE_TEXT -> candidate.editable
                                         GenieActionType.SCROLL_FORWARD, GenieActionType.SCROLL_BACKWARD -> candidate.scrollable
                                         GenieActionType.SWIPE, GenieActionType.GLOBAL_BACK -> false
-                                        GenieActionType.GLOBAL_HOME -> false
                                     }
                             }
                             // Accessibility IDs are deterministic for an unchanged tree.
