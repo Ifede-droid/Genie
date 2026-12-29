@@ -32,6 +32,7 @@ class GenieScreenDescriptionTest {
         assertTrue(result.contains("C=300,300"))
         assertTrue(result.contains("TEXT=\"Install\""))
         assertTrue(result.contains("ACTIONS=TAP"))
+        assertTrue(result.contains("CONFIDENCE=HIGH"))
     }
 
     @Test fun excludesSystemWindowTextFromDescription() {
