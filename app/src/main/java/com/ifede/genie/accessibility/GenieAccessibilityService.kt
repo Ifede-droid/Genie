@@ -159,6 +159,7 @@ class GenieAccessibilityService : AccessibilityService() {
         val captureObservationId = captureSnapshot.observationId
         if (!screenshotInFlight.compareAndSet(false, true)) return
         val requestId = screenshotSequence.incrementAndGet()
+        val captureStartedAt = System.currentTimeMillis()
         handler.postDelayed({
             if (screenshotSequence.get() == requestId) screenshotInFlight.set(false)
         }, SCREENSHOT_TIMEOUT_MS)
@@ -174,6 +175,7 @@ class GenieAccessibilityService : AccessibilityService() {
                         var scaled: Bitmap? = null
                         try {
                             if (screenshotSequence.get() != requestId ||
+                                System.currentTimeMillis() - captureStartedAt > MAX_SCREENSHOT_CALLBACK_AGE_MS ||
                                 latestAwarenessSnapshot?.observationId != captureObservationId) return
                             wrapped = Bitmap.wrapHardwareBuffer(hardware, screenshot.colorSpace)
                             bitmap = wrapped?.copy(Bitmap.Config.ARGB_8888, false)
@@ -650,6 +652,7 @@ class GenieAccessibilityService : AccessibilityService() {
         private const val MIN_GESTURE_REGION_PX = 24
         private const val MAX_SCREEN_FRAME_BYTES = 900_000
         private const val SCREENSHOT_TIMEOUT_MS = 3_000L
+        private const val MAX_SCREENSHOT_CALLBACK_AGE_MS = 1_200L
         @Volatile private var instance: GenieAccessibilityService? = null
         fun current(): GenieAccessibilityService? = instance
         fun approveFromOverlay(): ActionResult = instance?.approvePendingAction()
