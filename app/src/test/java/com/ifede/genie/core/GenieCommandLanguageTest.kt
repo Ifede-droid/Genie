@@ -23,6 +23,8 @@ class GenieCommandLanguageTest {
         assertNull(GenieCommandLanguage.parsePlan(listOf("TAP|1", "UNKNOWN")))
         assertNull(GenieCommandLanguage.parsePlan(listOf("END", "BACK")))
         assertNull(GenieCommandLanguage.parsePlan(listOf("OBSERVE", "END")))
+        assertNull(GenieCommandLanguage.parsePlan(listOf("OBSERVE", "TAP|2")))
+        assertTrue(GenieCommandLanguage.parsePlan(listOf("TAP|1", "WAIT|200", "OBSERVE")) != null)
         assertTrue(GenieCommandLanguage.parsePlan(listOf("TAP|1", "WAIT|200", "END")) != null)
     }
 }
