@@ -523,6 +523,11 @@ class GeminiReasoningProvider : ReasoningProvider {
 
         /** Validates model discovery and text generation, not microphone/audio input. */
         fun testConnection(apiKey: String): String {
+            val cooldownRemaining = GeminiRequestCooldown.remainingMs()
+            if (cooldownRemaining > 0L) {
+                val seconds = (cooldownRemaining + 999L) / 1_000L
+                throw ProviderException("Gemini test is paused by the active rate-limit cooldown. Try again in about ${seconds}s.")
+            }
             val provider = GeminiReasoningProvider()
             GeminiModelCatalog.candidates(apiKey, null).firstOrNull()
                 ?: throw ProviderException("No usable Gemini model was found for this API key.")
