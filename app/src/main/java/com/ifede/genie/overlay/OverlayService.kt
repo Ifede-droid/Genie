@@ -114,7 +114,7 @@ class OverlayService : Service() {
                 latestVoiceMessage = reply.say
                 latestProposal = ""
                 if (reply.kind == "cancel") {
-                    taskEngine?.cancel()
+                    cancelActiveTask()
                     latestProposal = "Task cancelled by voice request."
                     updatePanelVoiceStatus()
                     return latestVoiceMessage
@@ -531,8 +531,13 @@ class OverlayService : Service() {
         runCatching { windowManager.updateViewLayout(badge, params) }
     }
 
+    private fun cancelActiveTask() {
+        taskEngine?.cancel()
+        GenieAccessibilityService.cancelPendingFromOverlay()
+    }
+
     private fun toggleVoiceSession() {
-        if (voiceController?.isActive() == true) taskEngine?.cancel()
+        if (voiceController?.isActive() == true) cancelActiveTask()
         voiceController?.toggle()
     }
 
@@ -675,7 +680,7 @@ class OverlayService : Service() {
             }
         }, LinearLayout.LayoutParams(0, dp(36), 1f))
         actionRow.addView(makeButton("Stop") {
-            taskEngine?.cancel()
+            cancelActiveTask()
             voiceController?.stop()
             GenieAccessibilityService.stopFromOverlay()
             Toast.makeText(this@OverlayService, "Genie voice and automation stopped.", Toast.LENGTH_SHORT).show()
@@ -754,7 +759,7 @@ class OverlayService : Service() {
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
         travelAnimator?.cancel()
-        taskEngine?.cancel()
+        cancelActiveTask()
         voiceController?.shutdown()
         ScreenSnapshotProvider.current = { null }
         removePanel()
