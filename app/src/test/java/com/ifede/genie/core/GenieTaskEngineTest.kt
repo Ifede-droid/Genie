@@ -53,6 +53,27 @@ class GenieTaskEngineTest {
         assertEquals(listOf(GenieCommand.Observe, GenieCommand.Back), executor.commands)
     }
 
+    @Test fun duplicateCompletionCannotSkipTheNextCommand() {
+        val queue = ArrayDeque<() -> Unit>()
+        val executor = FakeExecutor()
+        val engine = GenieTaskEngine({ _, block -> queue.addLast(block) }, executor, {})
+        engine.start(GenieTaskPlan("duplicate", "ignore duplicate callbacks", listOf(GenieCommand.Back, GenieCommand.Home)))
+        queue.removeFirst().invoke()
+        val callback = executor.pending ?: error("Expected first command callback")
+        val verified = ActionResult(ActionResultCode.VERIFIED, "verified")
+        callback(verified)
+        callback(verified)
+        assertEquals(1, queue.size)
+        queue.removeFirst().invoke()
+        assertEquals(listOf(GenieCommand.Back, GenieCommand.Home), executor.commands)
+        assertEquals(GenieTaskState.RUNNING, engine.currentState())
+    }
+
+    @Test fun rejectsCommandsPlannedAfterObserve() {
+        val engine = GenieTaskEngine({ _, _ -> }, FakeExecutor(), {})
+        assertFalse(engine.start(GenieTaskPlan("stale", "stale target plan", listOf(GenieCommand.Observe, GenieCommand.Tap(2)))))
+    }
+
     @Test fun lateVerificationCallbackCannotResumeCancelledTask() {
         val queue = ArrayDeque<() -> Unit>()
         val executor = FakeExecutor()
