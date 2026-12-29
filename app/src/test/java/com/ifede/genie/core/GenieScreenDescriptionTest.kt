@@ -73,4 +73,13 @@ class GenieScreenDescriptionTest {
         assertTrue(result.contains("WINDOWS:"))
     }
 
+    @Test fun includesParentRelationshipWhenParentIsInDescription() {
+        val parent = ScreenElement(1, "text", "Toolbar", false, false, false, "com.example.app", "app")
+        val child = ScreenElement(2, "button", "Search", true, false, false,
+            "com.example.app", "app", parentId = 1)
+        val result = GenieScreenDescription.describe(snapshot(listOf(parent, child)))
+        assertTrue(result.contains("E2 TYPE=BUTTON"))
+        assertTrue(result.contains("PARENT=E1"))
+    }
+
 }
