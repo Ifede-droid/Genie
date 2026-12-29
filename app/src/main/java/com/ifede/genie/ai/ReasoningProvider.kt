@@ -91,6 +91,7 @@ internal fun List<ScreenElement>.containsSensitiveField(): Boolean {
         "bank account", "wallet balance"
     )
     return any { element ->
+        if (element.sensitive) return@any true
         val label = element.label.lowercase()
         markers.any { marker -> label.contains(marker) }
     }
