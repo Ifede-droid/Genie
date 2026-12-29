@@ -105,7 +105,8 @@ class GenieAccessibilityService : AccessibilityService() {
 
     /** Returns the newest locally captured visual frame when it is still fresh. */
     fun latestScreenJpeg(maxAgeMs: Long = 2_500L): ByteArray? {
-        val observationId = latestAwarenessSnapshot?.observationId ?: return null
+        val observationId = currentObservationId
+        if (observationId <= 0L || lastSnapshot?.observationId != observationId) return null
         if (latestFrameObservationId != observationId) return null
         if (latestFrameAtMillis <= 0L || System.currentTimeMillis() - latestFrameAtMillis > maxAgeMs) return null
         return latestFrameJpeg?.copyOf()
@@ -143,8 +144,8 @@ class GenieAccessibilityService : AccessibilityService() {
      */
     private fun requestScreenshot() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || !automationEnabled) return
-        val captureSnapshot = latestAwarenessSnapshot
-        if (captureSnapshot == null ||
+        val captureSnapshot = lastSnapshot
+        if (captureSnapshot == null || currentObservationId != captureSnapshot.observationId ||
             containsSensitiveScreenContent(captureSnapshot) ||
             captureSnapshot.observedWindows.count { it.type == "APPLICATION" } > 1 ||
             captureSnapshot.observedWindows.any { it.type != "APPLICATION" } ||
@@ -154,7 +155,7 @@ class GenieAccessibilityService : AccessibilityService() {
             latestFrameObservationId = -1L
             return
         }
-        val captureObservationId = captureSnapshot.observationId
+        val captureObservationId = currentObservationId
         if (!screenshotInFlight.compareAndSet(false, true)) return
         val requestId = screenshotSequence.incrementAndGet()
         val captureStartedAt = System.currentTimeMillis()
@@ -174,7 +175,8 @@ class GenieAccessibilityService : AccessibilityService() {
                         try {
                             if (screenshotSequence.get() != requestId ||
                                 System.currentTimeMillis() - captureStartedAt > MAX_SCREENSHOT_CALLBACK_AGE_MS ||
-                                latestAwarenessSnapshot?.observationId != captureObservationId) return
+                                currentObservationId != captureObservationId ||
+                                lastSnapshot?.observationId != captureObservationId) return
                             wrapped = Bitmap.wrapHardwareBuffer(hardware, screenshot.colorSpace)
                             bitmap = wrapped?.copy(Bitmap.Config.ARGB_8888, false)
                             if (bitmap != null) {
@@ -189,7 +191,8 @@ class GenieAccessibilityService : AccessibilityService() {
                                 outputBitmap.compress(Bitmap.CompressFormat.JPEG, 68, output)
                                 val bytes = output.toByteArray()
                                 if (bytes.isNotEmpty() && bytes.size <= MAX_SCREEN_FRAME_BYTES &&
-                                    latestAwarenessSnapshot?.observationId == captureObservationId) {
+                                    currentObservationId == captureObservationId &&
+                                    lastSnapshot?.observationId == captureObservationId) {
                                     latestFrameJpeg = bytes
                                     latestFrameAtMillis = System.currentTimeMillis()
                                     latestFrameObservationId = captureObservationId
@@ -339,8 +342,10 @@ class GenieAccessibilityService : AccessibilityService() {
         latestAwarenessSnapshot = rawSnapshot
         latestAwarenessSummary = "NO_RELEVANT_ELEMENT_CHANGE"
         latestAwarenessDescription = GenieScreenDescription.describe(rawSnapshot.copy(changeSummary = changeSummary))
+        val actionSnapshot = rawSnapshot.copy(changeSummary = changeSummary)
+        lastSnapshot = actionSnapshot
         requestScreenshot()
-        return rawSnapshot.copy(changeSummary = changeSummary).also { lastSnapshot = it }
+        return actionSnapshot
     }
 
     /** Read-only observation for AI context; it must not clear pending approvals or replace action targets. */
