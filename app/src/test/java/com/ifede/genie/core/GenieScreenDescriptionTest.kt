@@ -27,7 +27,7 @@ class GenieScreenDescriptionTest {
             bounds = ScreenBounds(100, 200, 500, 1000)
         )
         val result = GenieScreenDescription.describe(snapshot(listOf(item)))
-        assertTrue(result.contains("GSDL_VERSION: 1"))
+        assertTrue(result.contains("GSDL_VERSION: 2"))
         assertTrue(result.contains("B=100,100,500,500"))
         assertTrue(result.contains("C=300,300"))
         assertTrue(result.contains("TEXT=\"Install\""))
