@@ -143,7 +143,7 @@ class VoiceSessionController(
                     "\nChoose the next safe commands from the CURRENT GSDL. Do not repeat completed actions."
                 val reply = provider.reason(
                     session.apiKey,
-                    ReasoningRequest(null, snapshot, session.history.toList(), context, GenieAccessibilityService.current()?.latestScreenJpeg()),
+                    ReasoningRequest(null, snapshot, session.history.toList(), context, GenieAccessibilityService.current()?.captureFreshScreenJpeg()),
                     session.cancellation
                 )
                 session.cancellation.throwIfCancelled()
