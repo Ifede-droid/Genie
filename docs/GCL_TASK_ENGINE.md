@@ -15,6 +15,7 @@ Genie Command Language (GCL) is a compact, versioned string protocol for multi-s
 | Scroll backward | `SCROLL_BACKWARD|targetId` | Scroll an observed scrollable element backwards |
 | Swipe | `SWIPE|startX|startY|endX|endY|durationMs` | Direct touch gesture using normalized 0–1000 coordinates |
 | Back | `BACK` | Android Back action |
+| Home | `HOME` | Return to the Android home screen |
 | Wait | `WAIT|milliseconds` | Wait for a bounded interval (0–10000 ms) |
 | Observe | `OBSERVE` | Refresh GSDL and ask Gemini to continue the current task |
 | End | `END` | End the task plan |
