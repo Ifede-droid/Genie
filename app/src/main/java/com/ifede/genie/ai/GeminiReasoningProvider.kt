@@ -44,27 +44,41 @@ class GeminiReasoningProvider : ReasoningProvider {
         val requestId: String?
     )
     private class ModelUnavailableException(message: String) : ProviderException(message)
+    private class TransientServerException(val httpCode: Int, message: String) : ProviderException(message)
 
-    /** Only an explicit model-not-found response triggers one alternate-model attempt. */
+    /**
+     * Retry only across distinct discovered models for explicit unavailability or transient
+     * upstream 5xx failures. Quota, authentication and malformed-request errors never fan out.
+     */
     private fun executeWithFallback(
         apiKey: String,
         body: JSONObject,
         cancellation: RequestCancellation?
     ): GeminiCallResult {
-        val first = GeminiModelCatalog.candidates(apiKey, cancellation).firstOrNull()
-            ?: throw ProviderException("No usable Gemini model was found for this API key.")
-        return try {
-            callModel(apiKey, first.name, body, cancellation)
-        } catch (unavailable: ModelUnavailableException) {
+        var candidates = GeminiModelCatalog.candidates(apiKey, cancellation)
+        if (candidates.isEmpty()) throw ProviderException("No usable Gemini model was found for this API key.")
+        val attempted = linkedSetOf<String>()
+        var lastFailure: ProviderException? = null
+        while (attempted.size < GeminiModelFallbackPolicy.MAX_ATTEMPTS) {
             cancellation?.throwIfCancelled()
-            GeminiModelCatalog.invalidate()
-            val alternative = GeminiModelCatalog.candidates(apiKey, cancellation, forceRefresh = true)
-                .firstOrNull { it.name != first.name }
-                ?: throw ProviderException(
-                    unavailable.message + " Google did not provide another eligible model for this key."
-                )
-            callModel(apiKey, alternative.name, body, cancellation)
+            val next = candidates.firstOrNull { it.name !in attempted } ?: break
+            attempted += next.name
+            try {
+                return callModel(apiKey, next.name, body, cancellation)
+            } catch (unavailable: ModelUnavailableException) {
+                lastFailure = unavailable
+                cancellation?.throwIfCancelled()
+                GeminiModelCatalog.invalidate()
+                candidates = GeminiModelCatalog.candidates(apiKey, cancellation, forceRefresh = true)
+            } catch (transient: TransientServerException) {
+                lastFailure = transient
+                // Keep the original discovered list and try a different model only.
+            }
         }
+        val reason = lastFailure?.message ?: "No alternate model was available."
+        throw ProviderException(
+            "Gemini could not complete the request after trying ${attempted.size} distinct eligible model(s). ${reason}"
+        )
     }
 
     private fun callModel(
@@ -133,6 +147,9 @@ class GeminiReasoningProvider : ReasoningProvider {
                     throw ModelUnavailableException(
                         "Google listed model '$model', but generation says it is unavailable (HTTP 404)."
                     )
+                }
+                if (GeminiModelFallbackPolicy.isTransientServerError(code)) {
+                    throw TransientServerException(code, error.diagnosticMessage)
                 }
                 throw ProviderException(error.diagnosticMessage)
             }
