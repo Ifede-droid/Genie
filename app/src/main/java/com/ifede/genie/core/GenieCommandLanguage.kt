@@ -32,7 +32,7 @@ object GenieCommandLanguage {
                     val x = coordinate(values[1])
                     val y = coordinate(values[2])
                     val description = values[3].trim()
-                    if (x == null || y == null || description.isBlank() || description.length > 80) null
+                    if (x == null || y == null || x !in 20..980 || y !in 40..960 || description.isBlank() || description.length > 80) null
                     else GenieCommand.TapAt(x, y, description)
                 }
             }
