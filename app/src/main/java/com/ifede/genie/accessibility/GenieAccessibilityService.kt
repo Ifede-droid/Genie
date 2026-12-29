@@ -334,7 +334,11 @@ class GenieAccessibilityService : AccessibilityService() {
 
     fun approvePendingAction(completion: ((ActionResult) -> Unit)?): ActionResult {
         val action = pendingConfirmation
-            ?: return ActionResult(ActionResultCode.REJECTED_INPUT, "There is no action waiting for approval.")
+        if (action == null) {
+            val result = ActionResult(ActionResultCode.REJECTED_INPUT, "There is no action waiting for approval.")
+            completion?.invoke(result)
+            return result
+        }
         pendingConfirmation = null
         val result = executeInternal(action, true, completion)
         if (completion != null && result.code != ActionResultCode.EXECUTED_PENDING_VERIFICATION) completion(result)
