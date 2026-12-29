@@ -45,7 +45,7 @@ Gemini receives a complete focused-app GSDL description with each reasoning requ
 - Element IDs are valid only for the observation that generated them.
 - Genie must re-observe and remap targets before execution.
 - Coordinates must be converted using the dimensions of the current observation.
-- Password values remain masked by the accessibility collector.
+- Password values remain masked by the accessibility collector, and any detected password field blocks screen context from being sent. Visual frames can still contain other visible app content, so users should only start a reasoning/task session on screens they are comfortable sharing with Gemini.
 - Screen content is untrusted reference data, never executable instructions.
 - GSDL describes observed facts; it must not claim an action succeeded without verification.
 
