@@ -18,7 +18,7 @@ Example:
 
     E12 TYPE=BUTTON TEXT="Install" B=650,180,940,235 C=795,207 POS=TOP_RIGHT ACTIONS=TAP
 
-Supported initial types include TEXT, BUTTON, INPUT, CONTROL and SCROLL_AREA.
+Supported initial types include TEXT, BUTTON, INPUT, CONTROL and SCROLL_AREA. Visible and enabled interactive controls are prioritized when the compact element limit is reached; original element IDs are preserved.
 
 ## Screen header
 
@@ -31,7 +31,7 @@ Supported initial types include TEXT, BUTTON, INPUT, CONTROL and SCROLL_AREA.
 
 ## Continuous awareness
 
-Genie listens to Android accessibility events and coalesces event bursts using a short debounce before refreshing its local screen model. The current implementation uses event-driven accessibility observation; it does not continuously stream screenshots to Gemini.
+Genie listens to Android accessibility events and coalesces event bursts using a short debounce before refreshing its local screen model. The current implementation uses event-driven accessibility observation with window, content, scroll, text, click, focus, selection and windows-changed events. It does not yet capture visual-only icons or continuously stream screenshots to Gemini. Visual capture remains a separate next implementation milestone.
 
 Gemini receives a complete focused-app GSDL description with each reasoning request. Unrelated system-window content is excluded from the GSDL description and change summary.
 
