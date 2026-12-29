@@ -19,6 +19,7 @@ class GenieCommandLanguageTest {
     @Test fun rejectsMalformedPlansAndCommandsAfterEnd() {
         assertNull(GenieCommandLanguage.parsePlan(listOf("TAP|1", "UNKNOWN")))
         assertNull(GenieCommandLanguage.parsePlan(listOf("END", "BACK")))
+        assertNull(GenieCommandLanguage.parsePlan(listOf("OBSERVE", "END")))
         assertTrue(GenieCommandLanguage.parsePlan(listOf("TAP|1", "WAIT|200", "END")) != null)
     }
 }
