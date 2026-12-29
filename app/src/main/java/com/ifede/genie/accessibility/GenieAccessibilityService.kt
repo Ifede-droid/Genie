@@ -276,6 +276,9 @@ class GenieAccessibilityService : AccessibilityService() {
         lastSnapshot = null
         pendingConfirmation = null
         pendingConfirmationAtMillis = 0L
+        latestFrameJpeg = null
+        latestFrameAtMillis = 0L
+        latestFrameObservationId = -1L
         clearTargets()
     }
 
