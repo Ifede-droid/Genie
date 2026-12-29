@@ -142,7 +142,7 @@ class OverlayService : Service() {
                                     tapDescription = reply.action.tapDescription,
                                     observationId = snapshot.observationId,
                                     expectedPackage = snapshot.packageName
-                                )))
+                                ))
                             }
                         } else {
                         // Re-observe immediately before execution. A model response may arrive
@@ -151,13 +151,13 @@ class OverlayService : Service() {
                         if (fresh.packageName != snapshot.packageName) {
                             ActionResult(ActionResultCode.REJECTED_PACKAGE, "The active app changed while Genie was reasoning. Please try again.")
                         } else if (reply.action.type in setOf(GenieActionType.GLOBAL_BACK, GenieActionType.GLOBAL_HOME)) {
-                            service.execute(GenieAction(
+                            executeVoiceAction(service, GenieAction(
                                 type = reply.action.type,
                                 observationId = fresh.observationId,
                                 expectedPackage = fresh.packageName
-                            ))))
+                            ))
                         } else if (reply.action.type == GenieActionType.SWIPE) {
-                            service.execute(GenieAction(
+                            executeVoiceAction(service, GenieAction(
                                 type = GenieActionType.SWIPE,
                                 swipeStartX = reply.action.swipeStartX,
                                 swipeStartY = reply.action.swipeStartY,
@@ -194,7 +194,7 @@ class OverlayService : Service() {
                                 }
                                 ActionResult(ActionResultCode.REJECTED_TARGET, "$reason No action was taken.")
                             } else {
-                                service.execute(GenieAction(
+                                executeVoiceAction(service, GenieAction(
                                     type = reply.action.type,
                                     targetId = resolvedTarget.id,
                                     text = reply.action.text,
