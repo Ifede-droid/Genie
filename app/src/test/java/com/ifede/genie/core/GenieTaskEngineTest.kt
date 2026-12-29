@@ -53,6 +53,19 @@ class GenieTaskEngineTest {
         assertEquals(listOf(GenieCommand.Observe, GenieCommand.Back), executor.commands)
     }
 
+    @Test fun lateVerificationCallbackCannotResumeCancelledTask() {
+        val queue = ArrayDeque<() -> Unit>()
+        val executor = FakeExecutor()
+        val engine = GenieTaskEngine({ _, block -> queue.addLast(block) }, executor, {})
+        engine.start(GenieTaskPlan("late", "cancel during action", listOf(GenieCommand.Back, GenieCommand.Observe)))
+        queue.removeFirst().invoke()
+        val late = executor.pending ?: error("Expected pending verification")
+        engine.cancel()
+        late(ActionResult(ActionResultCode.VERIFIED, "late result"))
+        assertEquals(GenieTaskState.CANCELLED, engine.currentState())
+        assertTrue(queue.isEmpty())
+    }
+
     @Test fun cancellationPreventsQueuedCommandsFromStarting() {
         val queue = ArrayDeque<() -> Unit>()
         val executor = FakeExecutor()
