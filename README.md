@@ -27,7 +27,7 @@ Genie is an Android voice assistant with a movable floating character. Gemini in
 
 ## Screen privacy
 
-Genie builds its accessibility description from application windows and excludes non-application windows from the model's ordinary GSDL context. Screenshot attachment is withheld when sensitive accessibility fields or non-application windows are detected. A screenshot can still contain private content visible inside the application itself; users should avoid starting a request on screens containing information they do not want to share. Password values are masked and detected sensitive fields block the screen context from being sent.
+Genie builds its accessibility description from application windows and excludes non-application windows from the model's ordinary GSDL context. Screenshot attachment is withheld when sensitive accessibility fields, the on-screen keyboard or a large system overlay is detected. A screenshot can still contain private content visible inside the application itself; users should avoid starting a request on screens containing information they do not want to share. Password values are masked and detected sensitive fields block the screen context from being sent.
 
 The Gemini API key is encrypted using Android Keystore and is not logged. Genie does not store screenshot history; it retains only the newest compressed frame in memory for a short-lived observation.
 
