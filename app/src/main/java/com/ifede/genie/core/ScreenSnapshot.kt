@@ -30,5 +30,6 @@ data class ScreenSnapshot(
     val observedWindows: List<ObservedWindow> = emptyList(),
     val screenWidthPx: Int = 0,
     val screenHeightPx: Int = 0,
-    val changeSummary: String? = null
+    val changeSummary: String? = null,
+    val visualFrameAvailable: Boolean = false
 )
