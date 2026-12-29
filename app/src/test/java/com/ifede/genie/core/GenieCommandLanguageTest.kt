@@ -15,6 +15,7 @@ class GenieCommandLanguageTest {
         assertEquals(GenieCommand.Swipe(500, 800, 500, 200, 350), GenieCommandLanguage.parse("SWIPE|500|800|500|200|350"))
         assertEquals(GenieCommand.Wait(500), GenieCommandLanguage.parse("WAIT|500"))
         assertEquals(GenieCommand.Back, GenieCommandLanguage.parse("BACK"))
+        assertEquals(GenieCommand.Home, GenieCommandLanguage.parse("HOME"))
         assertNull(GenieCommandLanguage.parse("SWIPE|500|800|500|200|9999"))
         assertNull(GenieCommandLanguage.parse("TAP|-1"))
     }
