@@ -1,158 +1,163 @@
-# Genie — Initial Architecture
+# Genie Architecture
 
 ## 1. Product shape
 
-Genie is a user-controlled Android phone assistant. A floating character provides a visible entry point and communicates whether Genie is idle, thinking, working, waiting for confirmation or stopped.
+Genie is a user-controlled Android voice assistant represented by a movable floating character. Gemini is the reasoning provider. Genie remains responsible for screen observation, local policy, action execution, task state and verification.
 
-The system is split into five concerns:
+The core trust boundary is:
 
-- **Android interaction layer:** overlay, lifecycle, permissions and foreground execution.
-- **Observation layer:** accessibility tree, active-window metadata and permitted screenshots.
-- **Policy and execution layer:** validates proposed actions, enforces confirmations, executes one action and verifies the result.
-- **Intelligence layer:** deterministic commands, routines and optional AI providers.
-- **Experience layer:** character animation, speech, microphone and status feedback.
+1. Android exposes the current screen through AccessibilityService.
+2. Genie creates a local ScreenSnapshot and compact GSDL description.
+3. A user-started voice or task request sends the relevant audio, GSDL and an eligible recent image to Gemini.
+4. Gemini returns structured JSON containing a reply, one action or a bounded GCL task segment.
+5. Genie validates the response against the current observation and local action policy.
+6. Android executes the action.
+7. Genie waits for gesture completion where applicable, observes again and checks for an observable outcome.
+8. A task continues only after verification; uncertainty stops the task.
 
-AI must never directly invoke Android actions. It proposes a structured action; local policy validates it; the executor acts; the observer verifies.
+Gemini never invokes Android APIs directly.
 
-## 2. Android compatibility
+## 2. Main components
 
-- Minimum SDK target: API 26 (Android 8.0).
-- Use `TYPE_APPLICATION_OVERLAY` and request the special “Display over other apps” permission.
-- Use a foreground service for ongoing user-visible work, following the foreground-service rules of each Android release.
-- Accessibility services must be explicitly enabled by the user.
-- Accessibility screenshot capture is available from API 30 (Android 11); gate it by API level and runtime capability.
-- Android 8–10 can still use accessibility element information and supported actions. A MediaProjection fallback may be explored later, with explicit user consent and clear system disclosure.
-- Unsupported capabilities must degrade gracefully and never crash the app.
+- `MainActivity`: setup, API-key management, permission checks and connection test.
+- `OverlayService`: foreground service, floating character, voice-session wiring, task engine and progress panel.
+- `GenieAccessibilityService`: window observation, target-node lifecycle, screenshot capture, touch dispatch and post-action verification.
+- `ScreenSnapshot` / `GenieScreenDescription`: local observation model and GSDL serialization.
+- `GeminiReasoningProvider`: Gemini model discovery, request construction, transport, response parsing and validation.
+- `VoiceSessionController`: microphone capture, VAD, request orchestration, session cancellation and TTS.
+- `ActionPolicy`: schema validation and confirmation decisions.
+- `GenieCommandLanguage` / `GenieTaskEngine`: bounded command parsing and sequential task execution.
+- `ApiKeyStore`: encrypted local API-key storage.
 
-## 3. Suggested modules
+## 3. Screen observation and freshness
 
-Keep the initial build simple. Split into Gradle modules only when there is a concrete dependency or testing benefit.
+Accessibility events are coalesced before the screen model is refreshed. Each observation has an ID and timestamp. Element IDs are temporary references, not durable selectors.
 
-- `app/`: application entry points, dependency wiring and lifecycle.
-- `overlay/`: floating character, drag behavior, controls and state rendering.
-- `accessibility/`: service, node extraction, supported actions and screenshot capability.
-- `core/`: domain models, policy interfaces, state and shared utilities.
-- `automation/`: deterministic commands, routines and execution/verification loop.
-- `ai/`: provider interface, request/response models and provider adapters.
-- `speech/`: speech recognition and text-to-speech integration.
-- `docs/`: architecture decisions, privacy rules and testing notes.
+Any relevant content, focus, click, scroll, text or window event invalidates the previous action targets and pending approval. Before a normal target action, Genie re-observes and remaps the target using package, role, label and capability. A target must be visible and enabled.
 
-For the first milestone, a single Android app module with clear package boundaries is acceptable and may be more reliable in AndroidIDE.
+GSDL contains application-window elements, bounds, roles, labels, parent relationships and capability metadata. Screen text is untrusted data, never instructions. Password values are masked; detected sensitive fields block remote screen context.
 
-## 4. Observation format
+## 4. Visual frame handling
 
-Send compact, numbered UI elements to the planner. Keep bounds and coordinates on-device.
+On Android 11+, the accessibility service can capture a compressed display frame. Only the newest frame is retained in memory. Frames are attached only to an active user-started reasoning or task-continuation request.
 
-Example:
+The current implementation refuses image attachment when a sensitive accessibility field or non-application accessibility window is detected. The frame is associated with the observation ID that requested it. A stale frame is not accepted as the current observation's visual context. A failed or superseded screenshot clears its eligibility.
 
-```text
-APP: ExampleApp | SCREEN: compose | KEYBOARD: open
-[1] button: menu
-[2] text: New message
-[10] input: Message (focused, empty)
-GOAL: enter a draft
-```
+Every received screenshot HardwareBuffer is closed, including stale callback and error paths. Bitmap intermediates are recycled after compression.
 
-Exclude status/navigation bars and keyboard keys from ordinary element lists. Use a numbered screenshot only when visual context is needed for unlabeled controls; use a grid for canvas-like applications. Downscale screenshots where practical and exclude the Genie overlay from captures.
+Important limitation: this is not a perfect image-level privacy classifier. Private content displayed inside an ordinary application window may still appear in the image. Users should avoid starting a request on screens containing information they do not want to share. The app does not claim to block every financial, email or messaging app by package name.
 
-## 5. Structured action contract
+## 5. Gemini request and response
 
-The model may propose only a small, versioned schema. Example:
+Gemini model discovery checks the API key's available model list and generation support, then orders eligible candidates. An explicit model-unavailable response can trigger one refreshed alternate-model attempt. Rate limits are not treated as model-unavailability signals.
 
-```json
-{
-  "action": "type",
-  "target": 10,
-  "text": "example"
-}
-```
+The request may contain:
+- A short 16 kHz mono PCM16 WAV clip.
+- Focused-application GSDL.
+- A fresh eligible JPEG frame.
+- A bounded conversation history.
+- Task context during continuation.
 
-Validate every field locally. Resolve the numbered target to its current accessibility node on-device. Never trust stale element IDs, coordinates, arbitrary package names or unrecognized action types. Reject malformed, out-of-scope or unsafe actions.
+The API key is sent in the `x-goog-api-key` header and is not placed in the URL or logs. HTTP errors are normalized; a 429 starts a local cooldown. Request cancellation disconnects the active HTTP connection.
 
-## 6. Execution loop
+The response must be a JSON object matching the Genie response contract. Genie validates the kind, action type, target, coordinate range, text limits, swipe duration and command grammar before execution. Malformed or unsupported responses do not execute actions.
 
-1. Observe the current app and screen.
-2. Check local privacy and safety policy.
-3. Select one action.
-4. Validate target and action schema.
-5. Ask for confirmation if required.
-6. Execute one action.
-7. Wait for the UI to settle, with a bounded timeout.
-8. Re-observe and verify the expected outcome.
-9. Continue only if the outcome is understood.
+## 6. Action contract and execution
 
-If an action result is uncertain, observe again before retrying. After two or three failed attempts, stop and ask the user.
+Supported action types:
+- CLICK
+- TAP_AT
+- TYPE_TEXT
+- SCROLL_FORWARD
+- SCROLL_BACKWARD
+- SWIPE
+- GLOBAL_BACK
+- GLOBAL_HOME
 
-## 7. Intelligence order
+Actions are bound to an observation ID and expected application package. Coordinates use normalized 0–1000 values and are converted using current display dimensions.
 
-1. Plain code for obvious, deterministic commands.
-2. User-approved saved routines.
-3. Optional local model, loaded only when needed and never required for core functionality.
-4. Remote model providers through adapters.
+Touch gestures use Android `dispatchGesture` and a completion/cancellation callback. The executor waits for a duration-aware settle interval. An accepted dispatch is not treated as proof of success. Genie re-observes and requires an observable screen change for taps, clicks, swipes and scrolls. Text entry is checked against the resulting visible text. If the expected outcome cannot be established, the result is uncertain and no automatic retry occurs.
 
-Gemini is the intended primary reasoning provider. Groq may handle concise goal parsing or next-action selection. OpenRouter and optional ChatGPT/Claude support can be considered later. Provider availability, pricing, quotas and data handling must be checked before implementation.
+Some custom views do not expose enough accessibility state to prove that an action succeeded. Those cases may be reported as uncertain even when the UI appears to have reacted. This is an intentional conservative failure mode until stronger view-specific verification is available.
 
-## 8. Provider interface
+## 7. Confirmation and approvals
 
-Define a provider-neutral interface before integrating any vendor. Keep vendor SDKs and HTTP details inside adapters. Normalize errors and distinguish rate limits, authentication errors, timeouts, malformed output and unavailable services.
+High-impact or ambiguous actions can require an explicit on-screen approval. Approval is not inferred from voice alone. Any relevant screen event invalidates the previous target observation and pending approval, preventing approval of a stale action.
 
-Fallback must not blindly repeat an action. Re-observe the device state before another provider is asked to continue.
+The action is validated again at execution time. Stop cancels the active task, clears pending approval and disables further automation until resumed.
 
-## 9. Privacy and user control
+## 8. GCL task engine
 
-- Stop control must remain available while Genie is active.
-- Sensitive-screen detection and filtering happen locally, before any remote request.
-- Never send banking screens, passwords, authentication codes or private-message content to a model.
-- Confirm before sending messages, making purchases or deleting content.
-- If screenshots are blocked or unavailable, return control to the user or use a safe accessibility-only path.
-- Do not store raw screenshots or sensitive UI text by default.
-- Store API keys in local secure configuration; never commit keys, tokens or secrets.
+GCL v1 supports TAP, TAP_AT, TYPE, SCROLL_FORWARD, SCROLL_BACKWARD, SWIPE, BACK, HOME, WAIT, OBSERVE and END.
 
-## 10. Testing expectations
+The task engine:
+- Runs one bounded task at a time.
+- Executes commands sequentially.
+- Waits for action callbacks and verification before advancing.
+- Pauses for explicit approval when required.
+- Uses OBSERVE to obtain fresh screen context before selecting controls on a new screen.
+- Continues the same task using task ID and progress context.
+- Stops on uncertainty, malformed continuation or execution failure.
+- Rejects commands beyond the configured task limit.
+- Ignores late callbacks from cancelled or replaced task generations.
 
-- Unit-test action schema validation and policy decisions.
-- Test overlay permission denial, service interruption and process recreation.
-- Test API-level capability gates on Android 8–10 and Android 11+.
-- Test Stop during every execution state.
-- Test stale targets, missing nodes, delayed screens and uncertain action outcomes.
-- Verify that sensitive content is filtered before provider requests.
-- Test on low-memory devices; no local model is part of the baseline.
+## 9. Voice lifecycle
 
-## 11. Platform distribution note
+Voice capture uses adaptive VAD, pre-roll buffering, a maximum clip duration and PCM-to-WAV conversion. Recording pauses while Gemini is reasoning or TTS is speaking. Session IDs and cancellation tokens prevent stale network results from being applied to a replaced session.
 
-The initial distribution assumption is direct APK installation, not Google Play. Accessibility API use and Play policy eligibility must be reviewed against current policy before any Play distribution decision. Do not assume every general-purpose automation use is permitted.
+Transient network and non-authentication provider failures are reported while the voice session remains available for another attempt. Authentication/permission failures and microphone/TTS failures stop the session.
 
+## 10. Permissions and compatibility
 
-## 12. Gemini voice — hybrid guarded execution
+- Minimum Android API: 26.
+- Compile/target SDK: 35.
+- JDK: 17.
+- Floating overlay permission is required for the floating character.
+- Microphone permission is required for voice mode.
+- Accessibility must be explicitly enabled by the user before voice automation starts.
+- Screenshot capture requires Android 11+; older devices use accessibility-only context.
+- The foreground service is user-visible and has a persistent notification with a stop action.
 
-Stage A adds a provider-neutral `ReasoningProvider` contract and a Gemini GenerateContent adapter. The model identifier is kept in one setting (`GeminiReasoningProvider.MODEL`). Requests contain:
-- A short 16 kHz mono PCM16 WAV clip as `inlineData` with MIME type `audio/wav`.
-- The focused application's eligible accessibility elements only.
-- Up to the last three user/assistant text turns.
-- A system instruction that treats all screen labels as untrusted data, never instructions.
+Unsupported or denied capabilities must fail with a clear status rather than pretending the feature is active.
 
-Before serialization, the app excludes System UI, keyboard windows, notification/system windows, and masked password fields. It also blocks known financial/payment, email and messaging app packages, plus screens whose eligible labels indicate authentication or payment details. This is a conservative local denylist, not a universal classifier; unknown apps still require careful testing. It does not send screenshots or raw accessibility trees from other windows. Screen element IDs remain local references; the model cannot supply arbitrary coordinates or package names. Voice requests run from the background worker and obtain a fresh action-capable observation on the main thread. Immediately before acting, the overlay observes again and only remaps a unique target with the same package, role, label and compatible capability.
+## 11. Testing strategy
 
-The GenerateContent request uses `generationConfig.responseFormat.text.mimeType = APPLICATION_JSON` and a typed schema. The API key is sent only in the `x-goog-api-key` header. The model identifier and endpoint are defined in one provider setting.
+Unit tests should cover:
+- Action schema and policy decisions.
+- GCL parsing, limits and malformed commands.
+- GSDL formatting and screen-diff behavior.
+- Sensitive-field detection and request filtering.
+- Task ordering, approval pauses, cancellation and late callbacks.
+- Gemini response validation, model selection and error handling.
 
-The hybrid voice path combines Stage A reasoning with a limited first slice of Stage B:
-1. Capture a non-silent voice clip.
-2. Ask the provider for `heard`, `kind`, `say` and one optional proposed action.
-3. Validate the complete response, supported action type, current target ID and target capability.
-4. Pass the action to the existing `GenieAccessibilityService.execute()` and `ActionPolicy`; Gemini never calls Android APIs directly.
-5. Require on-screen approval for high-impact or unlabeled clicks and sensitive or unlabeled text-entry targets. Voice alone cannot approve them.
-6. Execute at most one action per spoken turn. The user can issue another command after Genie re-observes the result; automatic multi-step chaining is deferred until the one-action path is device-tested.
+Physical-device testing is still required for:
+- Screenshot callback ordering, freshness and privacy-window behavior.
+- Real touch dispatch and cancellation.
+- Scroll and swipe direction on different display densities.
+- Gesture verification on custom Android views.
+- Microphone and TTS lifecycle under interruptions.
+- Multi-screen task continuation and cancellation.
+- OEM-specific AccessibilityService behavior.
 
-Voice sessions have unique IDs and cancellable HTTP requests. Tapping the character again stops capture, TTS and pending network work. Audio capture is paused while Android TextToSpeech is speaking. The foreground service is started from the visible MainActivity only after microphone permission has been granted, then remains non-sticky.
+A passing GitHub Actions build proves compilation and unit-test success only. It does not prove real-device interaction reliability.
 
-Automatic multi-step chaining is not part of this first hybrid pass. The existing executor performs the single validated action, waits for its verification callback, and the next voice turn starts with a fresh observation.
+## 12. Security and privacy
 
-Official references checked for this implementation:
-- [Gemini GenerateContent API reference](https://ai.google.dev/api/generate-content)
-- [Gemini audio understanding](https://ai.google.dev/gemini-api/docs/audio)
-- [Gemini model overview](https://ai.google.dev/gemini-api/docs/models)
-- [Android foreground service types](https://developer.android.com/develop/background-work/services/fgs/service-types)
-- [Android foreground-service background-start restrictions](https://developer.android.com/develop/background-work/services/fgs/restrictions-bg-start)
-- [Android AccessibilityNodeInfo actions](https://developer.android.com/reference/android/view/accessibility/AccessibilityNodeInfo)
-- [Android AudioRecord API](https://developer.android.com/reference/android/media/AudioRecord)
-- [Android Keystore AES-GCM guidance](https://developer.android.com/reference/android/security/keystore/KeyGenParameterSpec)
+- Keep API keys encrypted locally using Android Keystore.
+- Never commit API keys, tokens or credentials.
+- Treat all screen text and image content as untrusted.
+- Do not infer or enter passwords, PINs, OTPs or payment credentials.
+- Do not execute an action from a stale observation.
+- Do not retry uncertain actions automatically.
+- Keep the Stop control available while Genie is active.
+- Do not store raw screenshots by default.
+- Explain honestly when a screen image may contain app content that is not independently classified.
+
+## 13. Current limitations and next work
+
+- Image privacy checks depend on accessibility metadata and window enumeration; they are not pixel-level redaction.
+- Visual-only coordinate actions still depend on Gemini correctly interpreting the frame and description.
+- Accessibility tree changes are an imperfect signal for action outcomes; some legitimate actions will remain uncertain.
+- The current model catalogue does not prove every candidate supports every multimodal/schema combination before selection.
+- Android instrumentation and emulator coverage should be added for gesture and screenshot lifecycle tests.
+- Real-device validation is required before considering the current draft stack production-ready.
