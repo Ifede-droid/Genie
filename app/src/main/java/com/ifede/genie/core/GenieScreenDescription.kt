@@ -130,6 +130,7 @@ object GenieScreenDescription {
     private fun signature(element: ScreenElement): String =
         listOf(element.role, element.label, element.bounds?.toString().orEmpty(),
             element.clickable.toString(), element.editable.toString(), element.scrollable.toString(),
+            element.visible.toString(), element.enabled.toString(), element.sensitive.toString(),
             element.parentId?.toString().orEmpty()).joinToString("|")
 
     private fun shortElement(element: ScreenElement): String =
