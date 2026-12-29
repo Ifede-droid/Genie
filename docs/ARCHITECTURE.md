@@ -41,7 +41,7 @@ GSDL contains application-window elements, bounds, roles, labels, parent relatio
 
 On Android 11+, the accessibility service can capture a compressed display frame. Only the newest frame is retained in memory. Frames are attached only to an active user-started reasoning or task-continuation request.
 
-The current implementation refuses image attachment when a sensitive accessibility field, the on-screen keyboard or a large system overlay is detected. Small system chrome such as the status bar does not automatically disable screenshots. The frame is associated with the observation ID that requested it. A stale frame is not accepted as the current observation's visual context. A failed or superseded screenshot clears its eligibility.
+The current implementation refuses image attachment when a sensitive accessibility field, the on-screen keyboard, a large system overlay or multiple application windows are detected. Small system chrome such as the status bar does not automatically disable screenshots. The frame is associated with the observation ID that requested it. A stale frame is not accepted as the current observation's visual context. A failed or superseded screenshot clears its eligibility.
 
 Every received screenshot HardwareBuffer is closed, including stale callback and error paths. Bitmap intermediates are recycled after compression.
 
