@@ -66,4 +66,11 @@ class GenieScreenDescriptionTest {
         assertFalse(result.contains("E1 TYPE=TEXT"))
     }
 
+    @Test fun reportsGsdLVersionAndVisualFrameAvailability() {
+        val result = GenieScreenDescription.describe(snapshot(emptyList()).copy(visualFrameAvailable = true))
+        assertTrue(result.contains("GSDL_VERSION: 2"))
+        assertTrue(result.contains("VISUAL_FRAME: AVAILABLE"))
+        assertTrue(result.contains("WINDOWS:"))
+    }
+
 }
