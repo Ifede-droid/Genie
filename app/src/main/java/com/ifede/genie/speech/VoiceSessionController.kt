@@ -141,9 +141,11 @@ class VoiceSessionController(
                 session.cancellation.throwIfCancelled()
                 val context = "GOAL: " + goal.take(500) + "\nPROGRESS: " + taskContext.take(3_000) +
                     "\nChoose the next safe commands from the CURRENT GSDL. Do not repeat completed actions."
+                val screenJpeg = GenieAccessibilityService.current()?.captureFreshScreenJpeg()
+                val reasoningSnapshot = snapshot.copy(visualFrameAvailable = screenJpeg != null)
                 val reply = provider.reason(
                     session.apiKey,
-                    ReasoningRequest(null, snapshot, session.history.toList(), context, GenieAccessibilityService.current()?.captureFreshScreenJpeg()),
+                    ReasoningRequest(null, reasoningSnapshot, session.history.toList(), context, screenJpeg),
                     session.cancellation
                 )
                 session.cancellation.throwIfCancelled()
@@ -152,7 +154,7 @@ class VoiceSessionController(
                     session.thinking = false
                     session.history += ConversationTurn("Task continuation: " + context.take(500), reply.say)
                     while (session.history.size > MAX_HISTORY_TURNS) session.history.removeAt(0)
-                    val spokenUpdate = onResult(reply, snapshot)
+                    val spokenUpdate = onResult(reply, reasoningSnapshot)
                     if (!spokenUpdate.isNullOrBlank()) speakForSession(session, spokenUpdate)
                     else notifyState(session, "Listening")
                 }
@@ -324,9 +326,11 @@ class VoiceSessionController(
                 ?: throw ProviderException("Genie could not read the focused app. Session stopped.")
             session.cancellation.throwIfCancelled()
             notifyState(session, "Connecting to Gemini")
+            val screenJpeg = GenieAccessibilityService.current()?.captureFreshScreenJpeg()
+            val reasoningSnapshot = snapshot.copy(visualFrameAvailable = screenJpeg != null)
             val reply = provider.reason(
                 session.apiKey,
-                ReasoningRequest(wav, snapshot, session.history.toList(), screenJpeg = GenieAccessibilityService.current()?.latestScreenJpeg()),
+                ReasoningRequest(wav, reasoningSnapshot, session.history.toList(), screenJpeg = screenJpeg),
                 session.cancellation
             )
             session.cancellation.throwIfCancelled()
@@ -337,7 +341,7 @@ class VoiceSessionController(
                 try {
                     // The overlay validates/executes or rejects the proposal first. Speak only
                     // the resulting truthful status, never Gemini's unverified claim.
-                    val spokenText = listener.onReply(reply, snapshot).ifBlank { reply.say }
+                    val spokenText = listener.onReply(reply, reasoningSnapshot).ifBlank { reply.say }
                     session.history += ConversationTurn(reply.heard, spokenText)
                     while (session.history.size > MAX_HISTORY_TURNS) session.history.removeAt(0)
                     speakForSession(session, spokenText)
