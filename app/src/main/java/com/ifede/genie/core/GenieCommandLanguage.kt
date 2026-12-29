@@ -8,6 +8,7 @@ sealed class GenieCommand {
     data class ScrollBackward(val targetId: Int) : GenieCommand()
     data class Swipe(val startX: Int, val startY: Int, val endX: Int, val endY: Int, val durationMs: Int) : GenieCommand()
     object Back : GenieCommand()
+    object Home : GenieCommand()
     data class Wait(val durationMs: Long) : GenieCommand()
     object Observe : GenieCommand()
     object End : GenieCommand()
@@ -51,6 +52,7 @@ object GenieCommandLanguage {
                 }
             }
             "BACK" -> if (parts.size == 1) GenieCommand.Back else null
+            "HOME" -> if (parts.size == 1) GenieCommand.Home else null
             "WAIT" -> if (parts.size == 2) parts[1].toLongOrNull()?.takeIf { it in 0L..MAX_WAIT_MS }?.let { GenieCommand.Wait(it) } else null
             "OBSERVE" -> if (parts.size == 1) GenieCommand.Observe else null
             "END" -> if (parts.size == 1) GenieCommand.End else null
