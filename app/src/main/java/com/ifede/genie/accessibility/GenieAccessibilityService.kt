@@ -548,6 +548,8 @@ class GenieAccessibilityService : AccessibilityService() {
                 else "Android did not confirm completion of the touch gesture. No retry was made."
             )
             lastVerification = result
+            lastGestureWasDispatched = false
+            lastGestureCompleted = null
             onVerified?.invoke(result)
             return
         }
