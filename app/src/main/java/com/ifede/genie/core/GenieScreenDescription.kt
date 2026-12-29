@@ -86,8 +86,8 @@ object GenieScreenDescription {
         val text = focusedElements(snapshot).joinToString(" ") { it.label }.lowercase()
         return when {
             text.contains("search results") -> "SEARCH_RESULTS"
-            snapshot.elements.any { it.role == "input" && it.label.isBlank() } -> "INPUT_READY"
-            snapshot.elements.any { it.role == "scrollable" } -> "CONTENT"
+            focusedElements(snapshot).any { it.role == "input" && it.label.isBlank() } -> "INPUT_READY"
+            focusedElements(snapshot).any { it.role == "scrollable" } -> "CONTENT"
             else -> "VISIBLE_UI"
         }
     }
