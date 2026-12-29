@@ -246,6 +246,7 @@ class GeminiReasoningProvider : ReasoningProvider {
         val nullableInteger = JSONObject().put("type", "INTEGER").put("nullable", true)
         val actionTypes = JSONArray()
             .put(GenieActionType.CLICK.name)
+            .put(GenieActionType.TAP_AT.name)
             .put(GenieActionType.TYPE_TEXT.name)
             .put(GenieActionType.SCROLL_FORWARD.name)
             .put(GenieActionType.SCROLL_BACKWARD.name)
@@ -266,8 +267,11 @@ class GeminiReasoningProvider : ReasoningProvider {
                     .put("endX", nullableInteger)
                     .put("endY", nullableInteger)
                     .put("durationMs", nullableInteger)
+                    .put("tapX", nullableInteger)
+                    .put("tapY", nullableInteger)
+                    .put("tapDescription", nullableString)
             )
-            .put("required", JSONArray().put("type").put("targetId").put("text").put("startX").put("startY").put("endX").put("endY").put("durationMs"))
+            .put("required", JSONArray().put("type").put("targetId").put("text").put("startX").put("startY").put("endX").put("endY").put("durationMs").put("tapX").put("tapY").put("tapDescription"))
         val commandsSchema = JSONObject()
             .put("type", "ARRAY")
             .put("nullable", true)
@@ -364,14 +368,23 @@ class GeminiReasoningProvider : ReasoningProvider {
             val swipeEndX = rawAction.opt("endX").let { if (it == JSONObject.NULL) null else (it as? Number)?.toInt() }
             val swipeEndY = rawAction.opt("endY").let { if (it == JSONObject.NULL) null else (it as? Number)?.toInt() }
             val swipeDurationMs = rawAction.opt("durationMs").let { if (it == JSONObject.NULL) null else (it as? Number)?.toInt() }
+            val tapX = rawAction.opt("tapX").let { if (it == null || it == JSONObject.NULL) null else (it as? Number)?.toInt() }
+            val tapY = rawAction.opt("tapY").let { if (it == null || it == JSONObject.NULL) null else (it as? Number)?.toInt() }
+            val tapDescription = rawAction.opt("tapDescription").let { if (it == null || it == JSONObject.NULL) null else it as? String }
             if (type in setOf(GenieActionType.GLOBAL_BACK, GenieActionType.GLOBAL_HOME)) {
                 if (targetId != null || textValue != null) throw ProviderException("Gemini proposed an invalid global navigation action. No action was taken.")
             } else if (type == GenieActionType.SWIPE) {
                 if (targetId != null || textValue != null ||
                     listOf(swipeStartX, swipeStartY, swipeEndX, swipeEndY, swipeDurationMs).any { it == null } ||
                     listOf(swipeStartX, swipeStartY, swipeEndX, swipeEndY).any { it == null || it !in 0..1000 } ||
-                    swipeDurationMs == null || swipeDurationMs !in 100..1500) {
+                    swipeDurationMs == null || swipeDurationMs !in 100..1500 ||
+                    tapX != null || tapY != null || tapDescription != null) {
                     throw ProviderException("Gemini proposed invalid swipe coordinates or duration. No action was taken.")
+                }
+            } else if (type == GenieActionType.TAP_AT) {
+                if (targetId != null || textValue != null || tapX !in 20..980 || tapY !in 40..960 ||
+                    tapDescription.isNullOrBlank() || tapDescription.length > 80) {
+                    throw ProviderException("Gemini proposed an invalid visual coordinate tap. No action was taken.")
                 }
             } else {
                 val target = targetId?.let { allowedTargets[it] }
@@ -393,7 +406,7 @@ class GeminiReasoningProvider : ReasoningProvider {
                     throw ProviderException("Gemini supplied text for an action that does not accept it.")
                 }
             }
-            ProposedAction(type, targetId, textValue, swipeStartX, swipeStartY, swipeEndX, swipeEndY, swipeDurationMs)
+            ProposedAction(type, targetId, textValue, swipeStartX, swipeStartY, swipeEndX, swipeEndY, swipeDurationMs, tapX, tapY, tapDescription)
         } else {
             if (rawAction != null && rawAction != JSONObject.NULL) {
                 throw ProviderException("Gemini returned an unexpected action with a non-action reply.")
