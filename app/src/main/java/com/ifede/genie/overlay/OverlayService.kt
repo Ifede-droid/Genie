@@ -280,6 +280,7 @@ class OverlayService : Service() {
                             } else {
                                 completion(ActionResult(ActionResultCode.EXECUTION_FAILED, "Gemini returned no usable next commands or the task command limit was reached."))
                             }
+                            null
                         }
                         "action" -> {
                             val nextCommand = nextReply.action?.let(::commandFromProposedAction)
@@ -288,6 +289,7 @@ class OverlayService : Service() {
                             } else {
                                 completion(ActionResult(ActionResultCode.EXECUTION_FAILED, "Gemini returned an invalid next action."))
                             }
+                            null
                         }
                         "done" -> {
                             if (taskEngine?.append(listOf(GenieCommand.End)) == true) {
@@ -295,12 +297,14 @@ class OverlayService : Service() {
                             } else {
                                 completion(ActionResult(ActionResultCode.EXECUTION_FAILED, "Could not close the completed task."))
                             }
+                            null
                         }
                         else -> {
                             latestVoiceMessage = nextReply.say
                             taskEngine?.cancel()
                             updatePanelVoiceStatus()
                             completion(ActionResult(ActionResultCode.STOPPED, nextReply.say))
+                            nextReply.say
                         }
                     }
                 },
