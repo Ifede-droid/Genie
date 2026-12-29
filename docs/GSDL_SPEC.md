@@ -27,7 +27,7 @@ Supported initial types include TEXT, BUTTON, INPUT, CONTROL and SCROLL_AREA. Vi
 - SCREEN: observed display dimensions in pixels.
 - OBSERVATION: current observation identifier.
 - VISUAL_FRAME: AVAILABLE or UNAVAILABLE; indicates whether a fresh locally captured image accompanies the reasoning request.
-- WINDOWS: number of observed Android windows.
+- WINDOWS: number of observed application windows included in the GSDL snapshot; system and keyboard windows are not exposed as target elements.
 - ORIGIN: ACCESSIBILITY for elements sourced from the accessibility tree.
 - PARENT: parent element ID when the accessibility hierarchy exposes a useful parent.
 - CONFIDENCE: HIGH for visible, enabled, labelled elements with bounds; MEDIUM for incomplete metadata; LOW for hidden or disabled elements.
