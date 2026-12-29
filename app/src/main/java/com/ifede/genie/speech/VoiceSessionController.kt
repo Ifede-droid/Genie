@@ -72,7 +72,7 @@ class VoiceSessionController(
                         val session = currentSession
                         if (session != null && utteranceId == session.id && session.active.get()) {
                             session.speaking = false
-                            notifyState(session, "Listening")
+                            notifyState(session, if (session.thinking) "Thinking" else "Listening")
                         } else if (session == null && utteranceId == ERROR_UTTERANCE) {
                             notifyState(null, "Idle")
                         }
