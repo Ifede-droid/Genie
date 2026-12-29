@@ -20,7 +20,15 @@ object GenieScreenDescription {
             append("\nCHANGES_SINCE_LAST_OBSERVATION: ").append(it)
         }
         val allFocusedElements = focusedElements(snapshot)
-        val elements = allFocusedElements.take(limit)
+        // Keep the most useful actionable controls in the compact model context.
+        // Preserve original IDs; sorting changes presentation order only.
+        val prioritized = allFocusedElements.sortedWith(
+            compareByDescending<ScreenElement> { it.visible && it.enabled }
+                .thenByDescending { it.clickable || it.editable || it.scrollable }
+                .thenBy { it.bounds?.top ?: Int.MAX_VALUE }
+                .thenBy { it.id }
+        )
+        val elements = prioritized.take(limit)
         append("\nELEMENTS: ").append(elements.size)
         elements.forEach { element ->
             append("\nE").append(element.id)
