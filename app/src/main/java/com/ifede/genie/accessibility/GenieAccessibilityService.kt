@@ -361,7 +361,7 @@ class GenieAccessibilityService : AccessibilityService() {
         if (action.expectedPackage != null && action.expectedPackage != currentPackage)
             return ActionResult(ActionResultCode.REJECTED_PACKAGE, "The active app changed.")
         val node = action.targetId?.let { targets[it] }
-        if (action.type !in setOf(GenieActionType.GLOBAL_BACK, GenieActionType.SWIPE, GenieActionType.TAP_AT) && node == null)
+        if (action.type !in setOf(GenieActionType.GLOBAL_BACK, GenieActionType.GLOBAL_HOME, GenieActionType.SWIPE, GenieActionType.TAP_AT) && node == null)
             return ActionResult(ActionResultCode.REJECTED_TARGET, "That target is no longer available.")
         if (node != null && (!node.isVisibleToUser || !node.isEnabled))
             return ActionResult(ActionResultCode.REJECTED_TARGET, "The selected control is hidden or disabled.")
@@ -383,6 +383,7 @@ class GenieAccessibilityService : AccessibilityService() {
 
     private fun perform(action: GenieAction, node: AccessibilityNodeInfo?): Boolean = when (action.type) {
         GenieActionType.GLOBAL_BACK -> performGlobalAction(GLOBAL_ACTION_BACK)
+        GenieActionType.GLOBAL_HOME -> performGlobalAction(GLOBAL_ACTION_HOME)
         // Prefer a real touch at the current on-screen bounds; accessibility click is a fallback
         // for controls that do not accept injected gestures.
         GenieActionType.CLICK -> node?.let { it.isEnabled && it.isVisibleToUser && (dispatchTap(it) || it.performAction(AccessibilityNodeInfo.ACTION_CLICK)) } ?: false
