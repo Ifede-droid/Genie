@@ -28,9 +28,10 @@ data class ReasoningReply(
 )
 
 data class ReasoningRequest(
-    val audioWav: ByteArray,
+    val audioWav: ByteArray?,
     val snapshot: ScreenSnapshot,
-    val history: List<ConversationTurn>
+    val history: List<ConversationTurn>,
+    val taskContext: String? = null
 )
 
 interface ReasoningProvider {
