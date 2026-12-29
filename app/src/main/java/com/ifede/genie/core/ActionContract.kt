@@ -7,7 +7,8 @@ enum class GenieActionType {
     SCROLL_FORWARD,
     SCROLL_BACKWARD,
     SWIPE,
-    GLOBAL_BACK
+    GLOBAL_BACK,
+    GLOBAL_HOME
 }
 
 data class GenieAction(
