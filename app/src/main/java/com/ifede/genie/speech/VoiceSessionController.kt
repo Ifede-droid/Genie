@@ -127,6 +127,7 @@ class VoiceSessionController(
         val session = currentSession ?: return false
         if (!session.active.get() || session.cancellation.isCancelled()) return false
         session.thinking = true
+        session.lastSpeechAt = System.currentTimeMillis()
         notifyState(session, "Thinking")
         executor.execute {
             try {
