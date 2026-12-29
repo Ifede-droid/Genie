@@ -49,7 +49,7 @@ object ActionPolicy {
                     return ActionResult(ActionResultCode.REJECTED_INPUT, "Coordinate tap needs valid normalized coordinates and a short target description.")
                 }
             }
-            GenieActionType.SWIPE, GenieActionType.GLOBAL_BACK -> Unit
+            GenieActionType.SWIPE, GenieActionType.GLOBAL_BACK, GenieActionType.GLOBAL_HOME -> Unit
         }
         if (action.type != GenieActionType.TAP_AT &&
             (action.tapX != null || action.tapY != null || action.tapDescription != null)) {
