@@ -21,6 +21,7 @@ import com.ifede.genie.ai.ReasoningRequest
 import com.ifede.genie.ai.RequestCancellation
 import com.ifede.genie.core.ScreenSnapshot
 import com.ifede.genie.security.ApiKeyStore
+import com.ifede.genie.accessibility.GenieAccessibilityService
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.util.UUID
@@ -136,7 +137,7 @@ class VoiceSessionController(
                     "\nChoose the next safe commands from the CURRENT GSDL. Do not repeat completed actions."
                 val reply = provider.reason(
                     session.apiKey,
-                    ReasoningRequest(null, snapshot, session.history.toList(), context),
+                    ReasoningRequest(null, snapshot, session.history.toList(), context, GenieAccessibilityService.current()?.latestScreenJpeg()),
                     session.cancellation
                 )
                 session.cancellation.throwIfCancelled()
@@ -316,7 +317,7 @@ class VoiceSessionController(
             notifyState(session, "Connecting to Gemini")
             val reply = provider.reason(
                 session.apiKey,
-                ReasoningRequest(wav, snapshot, session.history.toList()),
+                ReasoningRequest(wav, snapshot, session.history.toList(), screenJpeg = GenieAccessibilityService.current()?.latestScreenJpeg()),
                 session.cancellation
             )
             session.cancellation.throwIfCancelled()
