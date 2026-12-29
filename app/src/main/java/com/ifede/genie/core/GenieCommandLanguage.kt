@@ -69,7 +69,10 @@ object GenieCommandLanguage {
         }
         val endIndex = parsed.indexOfFirst { it == GenieCommand.End }
         if (endIndex >= 0 && endIndex != parsed.lastIndex) return null
-        if (endIndex >= 0 && parsed.take(endIndex).any { it == GenieCommand.Observe }) return null
+        val observeIndex = parsed.indexOfFirst { it == GenieCommand.Observe }
+        // OBSERVE refreshes the screen and asks Gemini to replan. It must be the
+        // final command in this segment; later commands would target stale context.
+        if (observeIndex >= 0 && observeIndex != parsed.lastIndex) return null
         return parsed
     }
 }
