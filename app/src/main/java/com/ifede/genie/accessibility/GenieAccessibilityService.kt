@@ -34,6 +34,7 @@ class GenieAccessibilityService : AccessibilityService() {
     private val ids = AtomicLong(0L)
     private val screenshotExecutor: ExecutorService = Executors.newSingleThreadExecutor()
     private val screenshotInFlight = AtomicBoolean(false)
+    private val screenshotSequence = AtomicLong(0L)
     @Volatile private var latestFrameJpeg: ByteArray? = null
     @Volatile private var latestFrameAtMillis = 0L
     private val handler = Handler(Looper.getMainLooper())
@@ -107,14 +108,24 @@ class GenieAccessibilityService : AccessibilityService() {
      * Gemini request while a user-started reasoning/task session is active.
      */
     private fun requestScreenshot() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || !automationEnabled) return
+        if (latestAwarenessSnapshot?.elements?.any { it.sensitive } == true) {
+            latestFrameJpeg = null
+            latestFrameAtMillis = 0L
+            return
+        }
         if (!screenshotInFlight.compareAndSet(false, true)) return
+        val requestId = screenshotSequence.incrementAndGet()
+        handler.postDelayed({
+            if (screenshotSequence.get() == requestId) screenshotInFlight.set(false)
+        }, SCREENSHOT_TIMEOUT_MS)
         try {
             takeScreenshot(
                 Display.DEFAULT_DISPLAY,
                 screenshotExecutor,
                 object : TakeScreenshotCallback {
                     override fun onSuccess(screenshot: ScreenshotResult) {
+                        if (screenshotSequence.get() != requestId) return
                         try {
                             val hardware = screenshot.hardwareBuffer
                             val wrapped = Bitmap.wrapHardwareBuffer(hardware, screenshot.colorSpace)
@@ -147,12 +158,12 @@ class GenieAccessibilityService : AccessibilityService() {
                     }
 
                     override fun onFailure(errorCode: Int) {
-                        screenshotInFlight.set(false)
+                        if (screenshotSequence.get() == requestId) screenshotInFlight.set(false)
                     }
                 }
             )
         } catch (_: Exception) {
-            screenshotInFlight.set(false)
+            if (screenshotSequence.get() == requestId) screenshotInFlight.set(false)
         }
     }
 
@@ -174,6 +185,7 @@ class GenieAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         stopAutomation()
+        screenshotSequence.incrementAndGet()
         screenshotExecutor.shutdownNow()
         latestFrameJpeg = null
         if (instance === this) instance = null
@@ -462,6 +474,10 @@ class GenieAccessibilityService : AccessibilityService() {
     fun stopAutomation() {
         automationEnabled = false
         pendingConfirmation = null
+        latestFrameJpeg = null
+        latestFrameAtMillis = 0L
+        screenshotSequence.incrementAndGet()
+        screenshotInFlight.set(false)
         handler.removeCallbacks(screenObservationRunnable)
         clearTargets()
     }
@@ -478,6 +494,7 @@ class GenieAccessibilityService : AccessibilityService() {
         private const val SCROLL_DURATION_MS = 380L
         private const val MIN_GESTURE_REGION_PX = 24
         private const val MAX_SCREEN_FRAME_BYTES = 900_000
+        private const val SCREENSHOT_TIMEOUT_MS = 3_000L
         @Volatile private var instance: GenieAccessibilityService? = null
         fun current(): GenieAccessibilityService? = instance
         fun approveFromOverlay(): ActionResult = instance?.approvePendingAction()
