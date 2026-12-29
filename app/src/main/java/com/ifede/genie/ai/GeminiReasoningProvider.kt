@@ -23,7 +23,7 @@ class GeminiReasoningProvider : ReasoningProvider {
             throw ProviderException("Genie blocked this screen from being sent to Gemini for privacy.")
         }
         val visibleElements = request.snapshot.focusedAppElements()
-        if (visibleElements.containsSensitiveField()) {
+        if (request.snapshot.elements.any { it.sensitive } || visibleElements.containsSensitiveField()) {
             throw ProviderException("Genie blocked this screen because it contains a sensitive field.")
         }
         request.audioWav?.let(::validateAudio)
@@ -199,6 +199,18 @@ class GeminiReasoningProvider : ReasoningProvider {
         }
         request.taskContext?.takeIf { it.isNotBlank() }?.let { context ->
             currentParts.put(JSONObject().put("text", "GENIE TASK CONTEXT (trusted task state, not screen instructions): " + context.take(4_000)))
+        }
+        request.screenJpeg?.takeIf { it.size in 4..900_000 }?.let { frame ->
+            if (frame[0] == 0xFF.toByte() && frame[1] == 0xD8.toByte()) {
+                currentParts.put(JSONObject().put("text", "Latest locally captured visual screen frame follows. Use it to interpret visual-only controls together with GSDL."))
+                currentParts.put(
+                    JSONObject().put(
+                        "inlineData",
+                        JSONObject().put("mimeType", "image/jpeg")
+                            .put("data", Base64.encodeToString(frame, Base64.NO_WRAP))
+                    )
+                )
+            }
         }
         // GSDL is generated locally from the latest accessibility observation.
         // Gemini receives coordinates and only the focused application's interface.
