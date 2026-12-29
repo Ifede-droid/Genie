@@ -128,7 +128,7 @@ class VoiceSessionController(
         goal: String,
         taskContext: String,
         snapshot: ScreenSnapshot,
-        onResult: (ReasoningReply, ScreenSnapshot) -> Unit,
+        onResult: (ReasoningReply, ScreenSnapshot) -> String?,
         onFailure: (String) -> Unit
     ): Boolean {
         val session = currentSession ?: return false
@@ -152,8 +152,9 @@ class VoiceSessionController(
                     session.thinking = false
                     session.history += ConversationTurn("Task continuation: " + context.take(500), reply.say)
                     while (session.history.size > MAX_HISTORY_TURNS) session.history.removeAt(0)
-                    onResult(reply, snapshot)
-                    notifyState(session, "Listening")
+                    val spokenUpdate = onResult(reply, snapshot)
+                    if (!spokenUpdate.isNullOrBlank()) speakForSession(session, spokenUpdate)
+                    else notifyState(session, "Listening")
                 }
             } catch (_: InterruptedException) {
                 // Session cancellation intentionally discards stale continuation results.
