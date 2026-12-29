@@ -83,6 +83,12 @@ class ActionPolicyTest {
         assertTrue(ActionPolicy.requiresConfirmation(action, null))
     }
 
+    @Test fun genericVisualTargetDescriptionsRequireApproval() {
+        val action = GenieAction(type = GenieActionType.TAP_AT, tapX = 500, tapY = 500,
+            tapDescription = "button", observationId = 1)
+        assertTrue(ActionPolicy.requiresConfirmation(action, null))
+    }
+
     @Test fun acceptsGlobalHomeAction() {
         val action = GenieAction(type = GenieActionType.GLOBAL_HOME, observationId = 1)
         assertNull(ActionPolicy.validate(action))
