@@ -55,10 +55,24 @@ class GenieAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        val eventPackage = event?.packageName?.toString() ?: return
-        if (eventPackage != packageName && currentPackage != null) invalidateObservation()
-        // Accessibility events are the low-cost change signal. Coalesce bursts (for
-        // example, a whole list being rebound during scrolling) into one fresh read.
+        val changedEvent = event ?: return
+        val eventPackage = changedEvent.packageName?.toString() ?: return
+        if (eventPackage != packageName && currentPackage != null && eventPackage != currentPackage) {
+            invalidateObservation()
+        }
+        val relevant = when (changedEvent.eventType) {
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
+            AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED,
+            AccessibilityEvent.TYPE_VIEW_SCROLLED,
+            AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED,
+            AccessibilityEvent.TYPE_VIEW_CLICKED,
+            AccessibilityEvent.TYPE_VIEW_FOCUSED,
+            AccessibilityEvent.TYPE_VIEW_SELECTED,
+            AccessibilityEvent.TYPE_WINDOWS_CHANGED -> true
+            else -> false
+        }
+        if (!relevant) return
+        // Coalesce bursts (such as list rebinding during scrolling) into one read.
         scheduleScreenObservation(SCREEN_OBSERVATION_DEBOUNCE_MS)
     }
 
