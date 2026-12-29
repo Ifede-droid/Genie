@@ -24,10 +24,10 @@ object GenieCommandLanguage {
         fun positiveId(value: String): Int? = value.toIntOrNull()?.takeIf { it > 0 }
         fun coordinate(value: String): Int? = value.toIntOrNull()?.takeIf { it in 0..1000 }
         return when (parts[0].uppercase()) {
-            "TAP" -> if (parts.size == 2) positiveId(parts[1])?.let(GenieCommand::Tap) else null
+            "TAP" -> if (parts.size == 2) positiveId(parts[1])?.let { GenieCommand.Tap(it) } else null
             "TYPE" -> if (parts.size == 3 && parts[2].isNotEmpty() && parts[2].length <= 2000) positiveId(parts[1])?.let { GenieCommand.TypeText(it, parts[2]) } else null
-            "SCROLL_FORWARD" -> if (parts.size == 2) positiveId(parts[1])?.let(GenieCommand::ScrollForward) else null
-            "SCROLL_BACKWARD" -> if (parts.size == 2) positiveId(parts[1])?.let(GenieCommand::ScrollBackward) else null
+            "SCROLL_FORWARD" -> if (parts.size == 2) positiveId(parts[1])?.let { GenieCommand.ScrollForward(it) } else null
+            "SCROLL_BACKWARD" -> if (parts.size == 2) positiveId(parts[1])?.let { GenieCommand.ScrollBackward(it) } else null
             "SWIPE" -> {
                 val values = raw.trim().split('|')
                 if (values.size != 6) null else {
@@ -40,7 +40,7 @@ object GenieCommandLanguage {
                 }
             }
             "BACK" -> if (parts.size == 1) GenieCommand.Back else null
-            "WAIT" -> if (parts.size == 2) parts[1].toLongOrNull()?.takeIf { it in 0L..MAX_WAIT_MS }?.let(GenieCommand::Wait) else null
+            "WAIT" -> if (parts.size == 2) parts[1].toLongOrNull()?.takeIf { it in 0L..MAX_WAIT_MS }?.let { GenieCommand.Wait(it) } else null
             "OBSERVE" -> if (parts.size == 1) GenieCommand.Observe else null
             "END" -> if (parts.size == 1) GenieCommand.End else null
             else -> null
