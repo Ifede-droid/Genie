@@ -134,7 +134,12 @@ class GenieAccessibilityService : AccessibilityService() {
             currentObservationId, primary, System.currentTimeMillis(), elements, observed,
             resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels
         )
-        val changeSummary = GenieScreenDescription.diff(latestAwarenessSnapshot, rawSnapshot)
+        val observedChange = GenieScreenDescription.diff(latestAwarenessSnapshot, rawSnapshot)
+        // Keep the most recent event-driven change summary until Gemini has had
+        // a chance to receive it; a second identical read must not erase it.
+        val changeSummary = if (observedChange == "NO_RELEVANT_ELEMENT_CHANGE") {
+            latestAwarenessSummary
+        } else observedChange
         latestAwarenessSnapshot = rawSnapshot
         latestAwarenessSummary = changeSummary
         latestAwarenessDescription = GenieScreenDescription.describe(rawSnapshot.copy(changeSummary = changeSummary))
