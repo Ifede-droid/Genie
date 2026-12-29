@@ -36,7 +36,7 @@ Commands are case-insensitive. Text in a TYPE command is preserved, including pi
 ## Current limitations
 
 - Commands that target controls on a newly navigated screen must be preceded by OBSERVE so Gemini can receive fresh GSDL and choose valid target IDs.
-- A target must be visible in the current observation; Genie will not guess future element IDs. Visual-only coordinate taps are restricted to described controls and ambiguous/high-impact descriptions require user approval.
+- A target must be visible in the current observation; Genie will not guess future element IDs. Visual-only coordinate taps are restricted to described controls, avoid the outer screen edges reserved for system bars, and ambiguous/high-impact descriptions require user approval.
 - Visual frames are captured locally on supported Android versions and can be attached to Gemini requests alongside GSDL. Genie does not yet run local on-device icon classification; Gemini interprets the visual frame when needed.
 - Android gestures are verified through subsequent accessibility observations. Some custom views may not expose enough state to prove a tap succeeded; these are reported as uncertain rather than retried automatically.
 - Physical-device testing is still required for gesture reliability, multi-screen replanning, approval pauses and cancellation.
