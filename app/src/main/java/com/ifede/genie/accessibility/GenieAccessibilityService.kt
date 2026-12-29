@@ -36,7 +36,8 @@ class GenieAccessibilityService : AccessibilityService() {
         if (!automationEnabled) return@Runnable
         runCatching {
             val fresh = observeForReasoning()
-            latestAwarenessSummary = GenieScreenDescription.diff(latestAwarenessSnapshot, fresh)
+            val change = GenieScreenDescription.diff(latestAwarenessSnapshot, fresh)
+            latestAwarenessSummary = mergeScreenChanges(latestAwarenessSummary, change)
             latestAwarenessSnapshot = fresh
             latestAwarenessDescription = GenieScreenDescription.describe(fresh.copy(changeSummary = latestAwarenessSummary))
         }
@@ -67,6 +68,13 @@ class GenieAccessibilityService : AccessibilityService() {
     }
 
     fun latestScreenDescription(): String = latestAwarenessDescription
+
+    private fun mergeScreenChanges(previous: String, next: String): String = when {
+        next == "NO_RELEVANT_ELEMENT_CHANGE" -> previous
+        previous.isBlank() || previous == "NO_RELEVANT_ELEMENT_CHANGE" -> next
+        previous.contains(next) -> previous
+        else -> (previous + "; " + next).take(1200)
+    }
 
     private fun invalidateObservation() {
         currentObservationId = -1L
@@ -135,13 +143,9 @@ class GenieAccessibilityService : AccessibilityService() {
             resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels
         )
         val observedChange = GenieScreenDescription.diff(latestAwarenessSnapshot, rawSnapshot)
-        // Keep the most recent event-driven change summary until Gemini has had
-        // a chance to receive it; a second identical read must not erase it.
-        val changeSummary = if (observedChange == "NO_RELEVANT_ELEMENT_CHANGE") {
-            latestAwarenessSummary
-        } else observedChange
+        val changeSummary = mergeScreenChanges(latestAwarenessSummary, observedChange)
         latestAwarenessSnapshot = rawSnapshot
-        latestAwarenessSummary = changeSummary
+        latestAwarenessSummary = "NO_RELEVANT_ELEMENT_CHANGE"
         latestAwarenessDescription = GenieScreenDescription.describe(rawSnapshot.copy(changeSummary = changeSummary))
         return rawSnapshot.copy(changeSummary = changeSummary).also { lastSnapshot = it }
     }
