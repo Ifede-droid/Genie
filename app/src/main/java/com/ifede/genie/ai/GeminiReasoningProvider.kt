@@ -382,7 +382,8 @@ class GeminiReasoningProvider : ReasoningProvider {
                     throw ProviderException("Gemini proposed invalid swipe coordinates or duration. No action was taken.")
                 }
             } else if (type == GenieActionType.TAP_AT) {
-                if (targetId != null || textValue != null || tapX !in 20..980 || tapY !in 40..960 ||
+                if (targetId != null || textValue != null || tapX == null || tapY == null ||
+                    tapX !in 20..980 || tapY !in 40..960 ||
                     tapDescription.isNullOrBlank() || tapDescription.length > 80) {
                     throw ProviderException("Gemini proposed an invalid visual coordinate tap. No action was taken.")
                 }
