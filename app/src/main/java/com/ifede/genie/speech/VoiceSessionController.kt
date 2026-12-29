@@ -144,6 +144,8 @@ class VoiceSessionController(
                 mainHandler.post {
                     if (!isCurrent(session)) return@post
                     session.thinking = false
+                    session.history += ConversationTurn("Task continuation: " + context.take(500), reply.say)
+                    while (session.history.size > MAX_HISTORY_TURNS) session.history.removeAt(0)
                     onResult(reply, snapshot)
                     notifyState(session, "Listening")
                 }
