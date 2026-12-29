@@ -217,7 +217,7 @@ class GenieAccessibilityService : AccessibilityService() {
                             bitmap?.recycle()
                             wrapped?.recycle()
                             runCatching { hardware.close() }
-                            screenshotInFlight.set(false)
+                            if (screenshotSequence.get() == requestId) screenshotInFlight.set(false)
                         }
                     }
 
