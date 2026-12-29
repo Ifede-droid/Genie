@@ -148,7 +148,7 @@ class GenieAccessibilityService : AccessibilityService() {
             windows.any { it.type != AccessibilityWindowInfo.TYPE_APPLICATION }
         }.getOrDefault(true)
         if (captureSnapshot == null ||
-            captureSnapshot.elements.any { it.sensitive } ||
+            containsSensitiveScreenContent(captureSnapshot) ||
             captureSnapshot.observedWindows.any { it.type != "APPLICATION" } ||
             hasNonApplicationWindow) {
             latestFrameJpeg = null
@@ -226,6 +226,18 @@ class GenieAccessibilityService : AccessibilityService() {
             )
         } catch (_: Exception) {
             if (screenshotSequence.get() == requestId) screenshotInFlight.set(false)
+        }
+    }
+
+    private fun containsSensitiveScreenContent(snapshot: ScreenSnapshot): Boolean {
+        val markers = listOf(
+            "password", "passcode", "pin code", "one-time code", "one time code",
+            "verification code", "authentication code", "security code", "otp",
+            "cvv", "cvc", "card number", "account number", "routing number",
+            "bank account", "wallet balance"
+        )
+        return snapshot.elements.any { element ->
+            element.sensitive || markers.any { marker -> element.label.contains(marker, ignoreCase = true) }
         }
     }
 
