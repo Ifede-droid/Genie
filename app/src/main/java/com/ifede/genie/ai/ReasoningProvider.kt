@@ -16,7 +16,10 @@ data class ProposedAction(
     val swipeStartY: Int? = null,
     val swipeEndX: Int? = null,
     val swipeEndY: Int? = null,
-    val swipeDurationMs: Int? = null
+    val swipeDurationMs: Int? = null,
+    val tapX: Int? = null,
+    val tapY: Int? = null,
+    val tapDescription: String? = null
 )
 
 data class ReasoningReply(
