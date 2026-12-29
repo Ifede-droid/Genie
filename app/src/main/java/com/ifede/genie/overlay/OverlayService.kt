@@ -129,6 +129,22 @@ class OverlayService : Service() {
                     val result = if (service == null) {
                         ActionResult(ActionResultCode.SERVICE_UNAVAILABLE, "Accessibility service is unavailable.")
                     } else {
+                        // Visual coordinates are bound to the exact observation/frame Gemini saw.
+                        // Do not refresh and silently reuse those coordinates on a different frame.
+                        if (reply.action.type == GenieActionType.TAP_AT) {
+                            if (service.latestScreenJpeg() == null) {
+                                ActionResult(ActionResultCode.REJECTED_TARGET, "The visual frame is stale or the screen changed. Observe again before tapping.")
+                            } else {
+                                service.execute(GenieAction(
+                                    type = GenieActionType.TAP_AT,
+                                    tapX = reply.action.tapX,
+                                    tapY = reply.action.tapY,
+                                    tapDescription = reply.action.tapDescription,
+                                    observationId = snapshot.observationId,
+                                    expectedPackage = snapshot.packageName
+                                ))
+                            }
+                        } else {
                         // Re-observe immediately before execution. A model response may arrive
                         // after the app has changed; only remap a unique matching target.
                         val fresh = service.observeScreen()
@@ -186,6 +202,7 @@ class OverlayService : Service() {
                                     expectedPackage = fresh.packageName
                                 ))
                             }
+                        }
                         }
                     }
                     latestProposal = result.message
@@ -352,11 +369,23 @@ class OverlayService : Service() {
                 completion(ActionResult(ActionResultCode.SUCCESS, "Command completed.")); return
             }
         }
-        val fresh = service.observeScreen()
-        if (command is GenieCommand.TapAt && service.latestScreenJpeg(5_000L) == null) {
-            completion(ActionResult(ActionResultCode.REJECTED_INPUT, "Visual coordinate tap rejected because no recent screen frame is available."))
+        if (command is GenieCommand.TapAt) {
+            if (service.latestScreenJpeg() == null) {
+                completion(ActionResult(ActionResultCode.REJECTED_INPUT, "Visual coordinate tap rejected because its exact screen frame is stale or unavailable."))
+                return
+            }
+            service.execute(
+                GenieAction(
+                    type = type, targetId = null, text = null,
+                    tapX = tapX, tapY = tapY, tapDescription = tapDescription,
+                    observationId = sourceSnapshot.observationId,
+                    expectedPackage = sourceSnapshot.packageName
+                ),
+                completion
+            )
             return
         }
+        val fresh = service.observeScreen()
         if (fresh.packageName != sourceSnapshot.packageName) {
             completion(ActionResult(ActionResultCode.REJECTED_PACKAGE, "The active app changed. Task paused; an OBSERVE command is required before continuing."))
             return
@@ -399,7 +428,12 @@ class OverlayService : Service() {
     private fun commandFromProposedAction(action: ProposedAction): GenieCommand? {
         return when (action.type) {
             GenieActionType.CLICK -> action.targetId?.let { GenieCommand.Tap(it) }
-            GenieActionType.TAP_AT -> null
+            GenieActionType.TAP_AT -> {
+                val x = action.tapX ?: return null
+                val y = action.tapY ?: return null
+                val description = action.tapDescription ?: return null
+                GenieCommand.TapAt(x, y, description)
+            }
             GenieActionType.TYPE_TEXT -> action.targetId?.let { id -> action.text?.let { GenieCommand.TypeText(id, it) } }
             GenieActionType.SCROLL_FORWARD -> action.targetId?.let { GenieCommand.ScrollForward(it) }
             GenieActionType.SCROLL_BACKWARD -> action.targetId?.let { GenieCommand.ScrollBackward(it) }
