@@ -133,7 +133,7 @@ class OverlayService : Service() {
                         // Do not refresh and silently reuse those coordinates on a different frame.
                         if (reply.action.type == GenieActionType.TAP_AT) {
                             val freshCheck = service.observeForReasoning()
-                            if (!sameScreenState(snapshot, freshCheck) || service.latestScreenJpeg() == null) {
+                            if (!sameScreenState(snapshot, freshCheck) || service.latestScreenJpeg(30_000L) == null) {
                                 ActionResult(ActionResultCode.REJECTED_TARGET, "The visual frame or screen observation is stale. Observe again before tapping.")
                             } else {
                                 executeVoiceAction(service, GenieAction(
@@ -410,7 +410,7 @@ class OverlayService : Service() {
         }
         if (command is GenieCommand.TapAt) {
             val freshCheck = service.observeForReasoning()
-            if (!sameScreenState(sourceSnapshot, freshCheck) || service.latestScreenJpeg() == null) {
+            if (!sameScreenState(sourceSnapshot, freshCheck) || service.latestScreenJpeg(30_000L) == null) {
                 completion(ActionResult(ActionResultCode.REJECTED_INPUT, "Visual coordinate tap rejected because its exact screen frame or observation is stale."))
                 return
             }
