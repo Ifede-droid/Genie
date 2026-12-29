@@ -41,4 +41,16 @@ class GenieTaskEngineTest {
         val commands = List(GenieCommandLanguage.MAX_COMMANDS + 1) { GenieCommand.Back }
         assertFalse(engine.start(GenieTaskPlan("big", "large", commands)))
     }
+    @Test fun appendsNewCommandsWhileWaitingForFreshScreenDecision() {
+        val queue = ArrayDeque<() -> Unit>()
+        val executor = FakeExecutor()
+        val engine = GenieTaskEngine({ _, block -> queue.addLast(block) }, executor, {})
+        engine.start(GenieTaskPlan("t4", "continued", listOf(GenieCommand.Observe)))
+        queue.removeFirst().invoke()
+        assertTrue(engine.append(listOf(GenieCommand.Back)))
+        executor.finish()
+        queue.removeFirst().invoke()
+        assertEquals(listOf(GenieCommand.Observe, GenieCommand.Back), executor.commands)
+    }
+
 }
