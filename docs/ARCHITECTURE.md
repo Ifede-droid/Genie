@@ -49,7 +49,7 @@ Important limitation: this is not a perfect image-level privacy classifier. Priv
 
 ## 5. Gemini request and response
 
-Gemini model discovery checks the API key's available model list and generation support, then orders eligible candidates. An explicit model-unavailable response can trigger one refreshed alternate-model attempt. Rate limits are not treated as model-unavailability signals.
+Gemini model discovery checks the API key's available model list and generation support, then orders eligible candidates. Explicit model unavailability and transient upstream 5xx responses can trigger bounded retries across distinct discovered models. Rate limits, authentication errors and malformed requests do not fan out.
 
 The request may contain:
 - A short 16 kHz mono PCM16 WAV clip.
