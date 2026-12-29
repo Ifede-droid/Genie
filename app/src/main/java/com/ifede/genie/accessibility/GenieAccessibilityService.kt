@@ -6,6 +6,9 @@ import android.os.Handler
 import android.os.Looper
 import android.graphics.Path
 import android.graphics.Rect
+import android.graphics.Bitmap
+import android.os.Build
+import android.view.Display
 import android.accessibilityservice.GestureDescription
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityWindowInfo
@@ -21,10 +24,18 @@ import com.ifede.genie.core.ObservedWindow
 import com.ifede.genie.core.ScreenElement
 import com.ifede.genie.core.ScreenBounds
 import com.ifede.genie.core.ScreenSnapshot
+import java.io.ByteArrayOutputStream
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
 class GenieAccessibilityService : AccessibilityService() {
     private val ids = AtomicLong(0L)
+    private val screenshotExecutor: ExecutorService = Executors.newSingleThreadExecutor()
+    private val screenshotInFlight = AtomicBoolean(false)
+    @Volatile private var latestFrameJpeg: ByteArray? = null
+    @Volatile private var latestFrameAtMillis = 0L
     private val handler = Handler(Looper.getMainLooper())
     private var currentObservationId = 0L
     private var currentPackage: String? = null
@@ -41,6 +52,7 @@ class GenieAccessibilityService : AccessibilityService() {
             latestAwarenessSummary = change
             latestAwarenessSnapshot = fresh
             latestAwarenessDescription = GenieScreenDescription.describe(fresh.copy(changeSummary = change))
+            requestScreenshot()
         }
     }
     private val targets = mutableMapOf<Int, AccessibilityNodeInfo>()
@@ -84,6 +96,66 @@ class GenieAccessibilityService : AccessibilityService() {
 
     fun latestScreenDescription(): String = latestAwarenessDescription
 
+    /** Returns the newest locally captured visual frame when it is still fresh. */
+    fun latestScreenJpeg(maxAgeMs: Long = 2_500L): ByteArray? {
+        if (System.currentTimeMillis() - latestFrameAtMillis > maxAgeMs) return null
+        return latestFrameJpeg?.copyOf()
+    }
+
+    /**
+     * Event-driven visual capture. The frame stays in memory and is only attached to a
+     * Gemini request while a user-started reasoning/task session is active.
+     */
+    private fun requestScreenshot() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        if (!screenshotInFlight.compareAndSet(false, true)) return
+        try {
+            takeScreenshot(
+                Display.DEFAULT_DISPLAY,
+                screenshotExecutor,
+                object : TakeScreenshotCallback {
+                    override fun onSuccess(screenshot: ScreenshotResult) {
+                        try {
+                            val hardware = screenshot.hardwareBuffer
+                            val wrapped = Bitmap.wrapHardwareBuffer(hardware, screenshot.colorSpace)
+                            val bitmap = wrapped?.copy(Bitmap.Config.ARGB_8888, false)
+                            wrapped?.recycle()
+                            hardware.close()
+                            if (bitmap != null) {
+                                val maxDimension = 1_280
+                                val scale = minOf(1f, maxDimension.toFloat() / maxOf(bitmap.width, bitmap.height))
+                                val scaled = if (scale < 1f) Bitmap.createScaledBitmap(
+                                    bitmap, (bitmap.width * scale).toInt().coerceAtLeast(1),
+                                    (bitmap.height * scale).toInt().coerceAtLeast(1), true
+                                ) else bitmap
+                                val output = ByteArrayOutputStream()
+                                scaled.compress(Bitmap.CompressFormat.JPEG, 68, output)
+                                if (scaled !== bitmap) scaled.recycle()
+                                bitmap.recycle()
+                                val bytes = output.toByteArray()
+                                if (bytes.isNotEmpty() && bytes.size <= MAX_SCREEN_FRAME_BYTES) {
+                                    latestFrameJpeg = bytes
+                                    latestFrameAtMillis = System.currentTimeMillis()
+                                }
+                            }
+                        } catch (_: Exception) {
+                            latestFrameJpeg = null
+                            latestFrameAtMillis = 0L
+                        } finally {
+                            screenshotInFlight.set(false)
+                        }
+                    }
+
+                    override fun onFailure(errorCode: Int) {
+                        screenshotInFlight.set(false)
+                    }
+                }
+            )
+        } catch (_: Exception) {
+            screenshotInFlight.set(false)
+        }
+    }
+
     private fun mergeScreenChanges(previous: String, next: String): String = when {
         next == "NO_RELEVANT_ELEMENT_CHANGE" -> previous
         previous.isBlank() || previous == "NO_RELEVANT_ELEMENT_CHANGE" -> next
@@ -102,6 +174,8 @@ class GenieAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         stopAutomation()
+        screenshotExecutor.shutdownNow()
+        latestFrameJpeg = null
         if (instance === this) instance = null
         super.onDestroy()
     }
@@ -162,6 +236,7 @@ class GenieAccessibilityService : AccessibilityService() {
         latestAwarenessSnapshot = rawSnapshot
         latestAwarenessSummary = "NO_RELEVANT_ELEMENT_CHANGE"
         latestAwarenessDescription = GenieScreenDescription.describe(rawSnapshot.copy(changeSummary = changeSummary))
+        requestScreenshot()
         return rawSnapshot.copy(changeSummary = changeSummary).also { lastSnapshot = it }
     }
 
@@ -219,7 +294,7 @@ class GenieAccessibilityService : AccessibilityService() {
                 }, label, node.isClickable, node.isEditable, node.isScrollable,
                 sourcePackage, sourceWindowId,
                 ScreenBounds(bounds.left, bounds.top, bounds.right, bounds.bottom),
-                node.isVisibleToUser, node.isEnabled
+                node.isVisibleToUser, node.isEnabled, node.isPassword
             )
         }
         for (i in 0 until node.childCount) {
@@ -398,6 +473,7 @@ class GenieAccessibilityService : AccessibilityService() {
         private const val TAP_DURATION_MS = 90L
         private const val SCROLL_DURATION_MS = 380L
         private const val MIN_GESTURE_REGION_PX = 24
+        private const val MAX_SCREEN_FRAME_BYTES = 900_000
         @Volatile private var instance: GenieAccessibilityService? = null
         fun current(): GenieAccessibilityService? = instance
         fun approveFromOverlay(): ActionResult = instance?.approvePendingAction()
