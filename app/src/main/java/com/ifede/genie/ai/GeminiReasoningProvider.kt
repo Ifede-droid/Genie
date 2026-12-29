@@ -364,8 +364,8 @@ class GeminiReasoningProvider : ReasoningProvider {
             val swipeEndX = rawAction.opt("endX").let { if (it == JSONObject.NULL) null else (it as? Number)?.toInt() }
             val swipeEndY = rawAction.opt("endY").let { if (it == JSONObject.NULL) null else (it as? Number)?.toInt() }
             val swipeDurationMs = rawAction.opt("durationMs").let { if (it == JSONObject.NULL) null else (it as? Number)?.toInt() }
-            if (type == GenieActionType.GLOBAL_BACK) {
-                if (targetId != null || textValue != null) throw ProviderException("Gemini proposed an invalid Back action. No action was taken.")
+            if (type in setOf(GenieActionType.GLOBAL_BACK, GenieActionType.GLOBAL_HOME)) {
+                if (targetId != null || textValue != null) throw ProviderException("Gemini proposed an invalid global navigation action. No action was taken.")
             } else if (type == GenieActionType.SWIPE) {
                 if (targetId != null || textValue != null ||
                     listOf(swipeStartX, swipeStartY, swipeEndX, swipeEndY, swipeDurationMs).any { it == null } ||
