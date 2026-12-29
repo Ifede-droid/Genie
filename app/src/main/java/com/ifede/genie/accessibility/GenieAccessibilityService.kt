@@ -605,10 +605,19 @@ class GenieAccessibilityService : AccessibilityService() {
         }
         val after = observeScreen()
         val changed = before != null && (before.packageName != after.packageName ||
-            before.elements.map { Triple(it.role, it.label, it.bounds) } != after.elements.map { Triple(it.role, it.label, it.bounds) })
+            before.elements.map { listOf(it.role, it.label, it.bounds, it.clickable, it.editable, it.scrollable, it.visible, it.enabled, it.sensitive, it.parentId) } !=
+            after.elements.map { listOf(it.role, it.label, it.bounds, it.clickable, it.editable, it.scrollable, it.visible, it.enabled, it.sensitive, it.parentId) })
         val verified = when (action.type) {
-            GenieActionType.TYPE_TEXT -> !action.text.isNullOrBlank() &&
-                after.elements.any { it.label == action.text || it.label.contains(action.text) }
+            GenieActionType.TYPE_TEXT -> {
+                val targetBefore = before?.elements?.firstOrNull { it.id == action.targetId }
+                val targetAfter = after.elements.filter { element ->
+                    element.editable && element.sourcePackage == before?.packageName &&
+                        (element.id == action.targetId || (targetBefore?.bounds != null && element.bounds == targetBefore.bounds))
+                }
+                !action.text.isNullOrBlank() && targetAfter.any {
+                    it.label == action.text || it.label.contains(action.text)
+                }
+            }
             GenieActionType.GLOBAL_BACK, GenieActionType.GLOBAL_HOME -> changed
             // A completed gesture is not proof that it hit the intended control.
             // Require an observable UI change before advancing a task.
