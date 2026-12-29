@@ -176,12 +176,13 @@ class GenieAccessibilityService : AccessibilityService() {
                             if (bitmap != null) {
                                 val maxDimension = 1_280
                                 val scale = minOf(1f, maxDimension.toFloat() / maxOf(bitmap.width, bitmap.height))
-                                scaled = if (scale < 1f) Bitmap.createScaledBitmap(
+                                val outputBitmap = if (scale < 1f) Bitmap.createScaledBitmap(
                                     bitmap, (bitmap.width * scale).toInt().coerceAtLeast(1),
                                     (bitmap.height * scale).toInt().coerceAtLeast(1), true
                                 ) else bitmap
+                                scaled = outputBitmap
                                 val output = ByteArrayOutputStream()
-                                scaled.compress(Bitmap.CompressFormat.JPEG, 68, output)
+                                outputBitmap.compress(Bitmap.CompressFormat.JPEG, 68, output)
                                 val bytes = output.toByteArray()
                                 if (bytes.isNotEmpty() && bytes.size <= MAX_SCREEN_FRAME_BYTES &&
                                     latestAwarenessSnapshot?.observationId == captureObservationId) {
