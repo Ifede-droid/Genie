@@ -2,6 +2,7 @@ package com.ifede.genie.core
 
 enum class GenieActionType {
     CLICK,
+    TAP_AT,
     TYPE_TEXT,
     SCROLL_FORWARD,
     SCROLL_BACKWARD,
@@ -14,6 +15,9 @@ data class GenieAction(
     val type: GenieActionType,
     val targetId: Int? = null,
     val text: String? = null,
+    val tapX: Int? = null,
+    val tapY: Int? = null,
+    val tapDescription: String? = null,
     val swipeStartX: Int? = null,
     val swipeStartY: Int? = null,
     val swipeEndX: Int? = null,
