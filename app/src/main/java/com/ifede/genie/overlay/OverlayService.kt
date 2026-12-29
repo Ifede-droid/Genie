@@ -113,6 +113,12 @@ class OverlayService : Service() {
             override fun onReply(reply: ReasoningReply, snapshot: ScreenSnapshot): String {
                 latestVoiceMessage = reply.say
                 latestProposal = ""
+                if (reply.kind == "cancel") {
+                    taskEngine?.cancel()
+                    latestProposal = "Task cancelled by voice request."
+                    updatePanelVoiceStatus()
+                    return latestVoiceMessage
+                }
                 if (reply.kind == "task" && reply.commands.isNotEmpty()) {
                     val taskMessage = startTask(reply, snapshot)
                     updatePanelVoiceStatus()
