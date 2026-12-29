@@ -31,7 +31,7 @@ class GenieAccessibilityService : AccessibilityService() {
     private var lastSnapshot: ScreenSnapshot? = null
     @Volatile private var latestAwarenessSnapshot: ScreenSnapshot? = null
     @Volatile private var latestAwarenessSummary: String = "INITIAL_SCREEN"
-    @Volatile private var latestAwarenessDescription: String = "GSDL_VERSION: 1\\nSTATE: WAITING_FOR_SCREEN"
+    @Volatile private var latestAwarenessDescription: String = "GSDL_VERSION: 1\nSTATE: WAITING_FOR_SCREEN"
     private val screenObservationRunnable = Runnable {
         if (!automationEnabled) return@Runnable
         runCatching {
