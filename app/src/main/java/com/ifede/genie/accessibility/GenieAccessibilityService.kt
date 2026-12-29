@@ -580,6 +580,8 @@ class GenieAccessibilityService : AccessibilityService() {
         onVerified: ((ActionResult) -> Unit)? = null
     ) {
         if (!automationEnabled) {
+            lastGestureWasDispatched = false
+            lastGestureCompleted = null
             onVerified?.invoke(ActionResult(ActionResultCode.STOPPED, "Genie automation is stopped."))
             return
         }
@@ -659,6 +661,8 @@ class GenieAccessibilityService : AccessibilityService() {
         latestFrameJpeg = null
         latestFrameAtMillis = 0L
         latestFrameObservationId = -1L
+        lastGestureWasDispatched = false
+        lastGestureCompleted = null
         screenshotSequence.incrementAndGet()
         screenshotInFlight.set(false)
         handler.removeCallbacks(screenObservationRunnable)
