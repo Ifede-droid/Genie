@@ -1,8 +1,8 @@
 package com.ifede.genie.ai
 
 /**
- * Only transient upstream server failures justify discovering another Flash model.
- * Quota/authentication/request errors must not fan out to additional models.
+ * Explicit model unavailability and transient upstream server failures may justify
+ * trying another discovered Flash model. Quota/authentication/request errors must not fan out.
  */
 internal object GeminiModelFallbackPolicy {
     const val MAX_ATTEMPTS = 3

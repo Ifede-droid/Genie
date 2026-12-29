@@ -1,6 +1,7 @@
 package com.ifede.genie.ai
 
 import com.ifede.genie.core.GenieActionType
+import com.ifede.genie.core.GenieCommand
 import com.ifede.genie.core.ScreenElement
 import com.ifede.genie.core.ScreenSnapshot
 import java.net.HttpURLConnection
@@ -15,20 +16,26 @@ data class ProposedAction(
     val swipeStartY: Int? = null,
     val swipeEndX: Int? = null,
     val swipeEndY: Int? = null,
-    val swipeDurationMs: Int? = null
+    val swipeDurationMs: Int? = null,
+    val tapX: Int? = null,
+    val tapY: Int? = null,
+    val tapDescription: String? = null
 )
 
 data class ReasoningReply(
     val heard: String,
     val kind: String,
     val say: String,
-    val action: ProposedAction?
+    val action: ProposedAction?,
+    val commands: List<GenieCommand> = emptyList()
 )
 
 data class ReasoningRequest(
-    val audioWav: ByteArray,
+    val audioWav: ByteArray?,
     val snapshot: ScreenSnapshot,
-    val history: List<ConversationTurn>
+    val history: List<ConversationTurn>,
+    val taskContext: String? = null,
+    val screenJpeg: ByteArray? = null
 )
 
 interface ReasoningProvider {
@@ -88,6 +95,7 @@ internal fun List<ScreenElement>.containsSensitiveField(): Boolean {
         "bank account", "wallet balance"
     )
     return any { element ->
+        if (element.sensitive) return@any true
         val label = element.label.lowercase()
         markers.any { marker -> label.contains(marker) }
     }

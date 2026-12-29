@@ -21,6 +21,7 @@ import com.ifede.genie.ai.ReasoningRequest
 import com.ifede.genie.ai.RequestCancellation
 import com.ifede.genie.core.ScreenSnapshot
 import com.ifede.genie.security.ApiKeyStore
+import com.ifede.genie.accessibility.GenieAccessibilityService
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.util.UUID
@@ -72,7 +73,7 @@ class VoiceSessionController(
                         val session = currentSession
                         if (session != null && utteranceId == session.id && session.active.get()) {
                             session.speaking = false
-                            notifyState(session, "Listening")
+                            notifyState(session, if (session.thinking) "Thinking" else "Listening")
                         } else if (session == null && utteranceId == ERROR_UTTERANCE) {
                             notifyState(null, "Idle")
                         }
@@ -112,6 +113,64 @@ class VoiceSessionController(
     }
 
     fun isActive(): Boolean = currentSession?.active?.get() == true
+
+    fun speakTaskStatus(message: String) {
+        val session = currentSession ?: return
+        if (!session.active.get() || message.isBlank()) return
+        speakForSession(session, message.take(240))
+    }
+
+    /**
+     * Continues an active task using fresh screen context without fabricating silent audio.
+     * Recording pauses while Gemini evaluates the next task segment.
+     */
+    fun continueTask(
+        goal: String,
+        taskContext: String,
+        snapshot: ScreenSnapshot,
+        onResult: (ReasoningReply, ScreenSnapshot) -> String?,
+        onFailure: (String) -> Unit
+    ): Boolean {
+        val session = currentSession ?: return false
+        if (!session.active.get() || session.cancellation.isCancelled()) return false
+        session.thinking = true
+        session.lastSpeechAt = System.currentTimeMillis()
+        notifyState(session, "Thinking")
+        executor.execute {
+            try {
+                session.cancellation.throwIfCancelled()
+                val context = "GOAL: " + goal.take(500) + "\nPROGRESS: " + taskContext.take(3_000) +
+                    "\nChoose the next safe commands from the CURRENT GSDL. Do not repeat completed actions."
+                val screenJpeg = GenieAccessibilityService.current()?.captureFreshScreenJpeg()
+                val reasoningSnapshot = snapshot.copy(visualFrameAvailable = screenJpeg != null)
+                val reply = provider.reason(
+                    session.apiKey,
+                    ReasoningRequest(null, reasoningSnapshot, session.history.toList(), context, screenJpeg),
+                    session.cancellation
+                )
+                session.cancellation.throwIfCancelled()
+                mainHandler.post {
+                    if (!isCurrent(session)) return@post
+                    session.thinking = false
+                    session.history += ConversationTurn("Task continuation: " + context.take(500), reply.say)
+                    while (session.history.size > MAX_HISTORY_TURNS) session.history.removeAt(0)
+                    val spokenUpdate = onResult(reply, reasoningSnapshot)
+                    if (!spokenUpdate.isNullOrBlank()) speakForSession(session, spokenUpdate)
+                    else notifyState(session, "Listening")
+                }
+            } catch (_: InterruptedException) {
+                // Session cancellation intentionally discards stale continuation results.
+            } catch (error: Exception) {
+                mainHandler.post {
+                    if (!isCurrent(session)) return@post
+                    session.thinking = false
+                    onFailure(error.message?.takeIf { it.isNotBlank() } ?: "Gemini could not continue the task.")
+                    notifyState(session, "Listening")
+                }
+            }
+        }
+        return true
+    }
 
     private fun startSession() {
         mainHandler.post { tts.stop() }
@@ -181,8 +240,14 @@ class VoiceSessionController(
                 }
 
                 val count = activeRecorder.read(readBuffer, 0, readBuffer.size, AudioRecord.READ_BLOCKING)
+                if (count == AudioRecord.ERROR_DEAD_OBJECT) {
+                    throw IOException("Microphone became unavailable.")
+                }
+                if (count == AudioRecord.ERROR_INVALID_OPERATION || count == AudioRecord.ERROR_BAD_VALUE) {
+                    throw IOException("Microphone returned an invalid audio read result.")
+                }
                 if (count <= 0) {
-                    if (count == AudioRecord.ERROR_DEAD_OBJECT) throw IOException("Microphone became unavailable.")
+                    Thread.sleep(10L)
                     continue
                 }
                 val rms = calculateRms(readBuffer, count)
@@ -267,9 +332,11 @@ class VoiceSessionController(
                 ?: throw ProviderException("Genie could not read the focused app. Session stopped.")
             session.cancellation.throwIfCancelled()
             notifyState(session, "Connecting to Gemini")
+            val screenJpeg = GenieAccessibilityService.current()?.captureFreshScreenJpeg()
+            val reasoningSnapshot = snapshot.copy(visualFrameAvailable = screenJpeg != null)
             val reply = provider.reason(
                 session.apiKey,
-                ReasoningRequest(wav, snapshot, session.history.toList()),
+                ReasoningRequest(wav, reasoningSnapshot, session.history.toList(), screenJpeg = screenJpeg),
                 session.cancellation
             )
             session.cancellation.throwIfCancelled()
@@ -280,7 +347,7 @@ class VoiceSessionController(
                 try {
                     // The overlay validates/executes or rejects the proposal first. Speak only
                     // the resulting truthful status, never Gemini's unverified claim.
-                    val spokenText = listener.onReply(reply, snapshot).ifBlank { reply.say }
+                    val spokenText = listener.onReply(reply, reasoningSnapshot).ifBlank { reply.say }
                     session.history += ConversationTurn(reply.heard, spokenText)
                     while (session.history.size > MAX_HISTORY_TURNS) session.history.removeAt(0)
                     speakForSession(session, spokenText)
@@ -300,13 +367,31 @@ class VoiceSessionController(
                 "Genie will respect Google's retry delay. Further requests are paused for about " +
                     seconds + " seconds."
             }
-            failSession(session, error.message + "\n\n" + cooldownMessage)
+            recoverSession(session, error.message + "\n\n" + cooldownMessage)
         } catch (error: ProviderException) {
-            failSession(session, error.message ?: "Gemini request failed. Session stopped.")
+            val message = error.message ?: "Gemini request failed."
+            if (message.contains("HTTP 401") || message.contains("HTTP 403") ||
+                message.contains("authentication", ignoreCase = true) ||
+                message.contains("permission", ignoreCase = true)) {
+                failSession(session, message + " Session stopped.")
+            } else {
+                recoverSession(session, message + " You can try again when ready.")
+            }
         } catch (error: IOException) {
-            failSession(session, "Internet unavailable or the Gemini request failed. Session stopped.")
+            recoverSession(session, "Internet unavailable or the Gemini request failed. Genie is still listening; try again when the connection is ready.")
         } catch (error: Exception) {
             failSession(session, "Genie could not complete the request. Session stopped.")
+        }
+    }
+
+    private fun recoverSession(session: Session, message: String) {
+        if (!isCurrent(session)) return
+        session.thinking = false
+        session.lastSpeechAt = System.currentTimeMillis()
+        mainHandler.post {
+            if (!isCurrent(session)) return@post
+            listener.onError(message)
+            speakForSession(session, message.take(500))
         }
     }
 

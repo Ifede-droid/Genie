@@ -11,7 +11,9 @@ data class ScreenElement(
     val sourceWindowId: String? = null,
     val bounds: ScreenBounds? = null,
     val visible: Boolean = true,
-    val enabled: Boolean = true
+    val enabled: Boolean = true,
+    val sensitive: Boolean = false,
+    val parentId: Int? = null
 )
 
 data class ObservedWindow(
@@ -29,5 +31,6 @@ data class ScreenSnapshot(
     val observedWindows: List<ObservedWindow> = emptyList(),
     val screenWidthPx: Int = 0,
     val screenHeightPx: Int = 0,
-    val changeSummary: String? = null
+    val changeSummary: String? = null,
+    val visualFrameAvailable: Boolean = false
 )

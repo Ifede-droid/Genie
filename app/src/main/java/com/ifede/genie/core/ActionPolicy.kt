@@ -16,6 +16,14 @@ object ActionPolicy {
             )
             return label.isBlank() || sensitiveTerms.any { term -> label.contains(term) }
         }
+        if (action.type == GenieActionType.TAP_AT) {
+            val description = action.tapDescription.orEmpty().lowercase()
+            val uncertainTerms = listOf("unknown", "unidentified", "unclear", "uncertain", "maybe", "not sure")
+            val genericDescriptions = setOf("button", "icon", "control", "item", "element", "unknown control")
+            return description.isBlank() || description in genericDescriptions ||
+                highImpactTerms.any { term -> description.contains(term) } ||
+                uncertainTerms.any { term -> description.contains(term) }
+        }
         if (action.type != GenieActionType.CLICK) return false
         // Unknown/unlabelled clickable controls and high-impact controls require approval.
         return label.isBlank() || highImpactTerms.any { term -> label.contains(term) }
@@ -35,7 +43,19 @@ object ActionPolicy {
                     return ActionResult(ActionResultCode.REJECTED_TARGET, "A valid current-screen target is required.")
                 }
             }
-            GenieActionType.SWIPE, GenieActionType.GLOBAL_BACK -> Unit
+            GenieActionType.TAP_AT -> {
+                if (action.targetId != null || action.tapX == null || action.tapY == null ||
+                    action.tapX !in 20..980 ||
+                    action.tapY !in 40..960 ||
+                    action.tapDescription.isNullOrBlank() || action.tapDescription.length > 80) {
+                    return ActionResult(ActionResultCode.REJECTED_INPUT, "Coordinate tap needs valid normalized coordinates and a short target description.")
+                }
+            }
+            GenieActionType.SWIPE, GenieActionType.GLOBAL_BACK, GenieActionType.GLOBAL_HOME -> Unit
+        }
+        if (action.type != GenieActionType.TAP_AT &&
+            (action.tapX != null || action.tapY != null || action.tapDescription != null)) {
+            return ActionResult(ActionResultCode.REJECTED_INPUT, "Tap coordinates were supplied for a non-coordinate-tap action.")
         }
         if (action.type == GenieActionType.TYPE_TEXT) {
             val value = action.text ?: ""

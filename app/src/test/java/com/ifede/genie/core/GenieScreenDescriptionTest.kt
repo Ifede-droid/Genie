@@ -27,11 +27,12 @@ class GenieScreenDescriptionTest {
             bounds = ScreenBounds(100, 200, 500, 1000)
         )
         val result = GenieScreenDescription.describe(snapshot(listOf(item)))
-        assertTrue(result.contains("GSDL_VERSION: 1"))
+        assertTrue(result.contains("GSDL_VERSION: 2"))
         assertTrue(result.contains("B=100,100,500,500"))
         assertTrue(result.contains("C=300,300"))
         assertTrue(result.contains("TEXT=\"Install\""))
         assertTrue(result.contains("ACTIONS=TAP"))
+        assertTrue(result.contains("CONFIDENCE=HIGH"))
     }
 
     @Test fun excludesSystemWindowTextFromDescription() {
@@ -58,4 +59,28 @@ class GenieScreenDescriptionTest {
         ))
         assertTrue(GenieScreenDescription.diff(before, after).contains("ADDED BUTTON#1:Install"))
     }
+    @Test fun prioritizesVisibleActionableElementsWhenLimited() {
+        val text = ScreenElement(1, "text", "Long description", false, false, false, "com.example.app", "app")
+        val button = ScreenElement(2, "button", "Continue", true, false, false, "com.example.app", "app")
+        val result = GenieScreenDescription.describe(snapshot(listOf(text, button)), limit = 1)
+        assertTrue(result.contains("E2 TYPE=BUTTON"))
+        assertFalse(result.contains("E1 TYPE=TEXT"))
+    }
+
+    @Test fun reportsGsdLVersionAndVisualFrameAvailability() {
+        val result = GenieScreenDescription.describe(snapshot(emptyList()).copy(visualFrameAvailable = true))
+        assertTrue(result.contains("GSDL_VERSION: 2"))
+        assertTrue(result.contains("VISUAL_FRAME: AVAILABLE"))
+        assertTrue(result.contains("WINDOWS:"))
+    }
+
+    @Test fun includesParentRelationshipWhenParentIsInDescription() {
+        val parent = ScreenElement(1, "text", "Toolbar", false, false, false, "com.example.app", "app")
+        val child = ScreenElement(2, "button", "Search", true, false, false,
+            "com.example.app", "app", parentId = 1)
+        val result = GenieScreenDescription.describe(snapshot(listOf(parent, child)))
+        assertTrue(result.contains("E2 TYPE=BUTTON"))
+        assertTrue(result.contains("PARENT=E1"))
+    }
+
 }

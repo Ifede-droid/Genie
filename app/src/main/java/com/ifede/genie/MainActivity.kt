@@ -115,7 +115,7 @@ class MainActivity : Activity() {
             refreshStatus()
         })
         val note = TextView(this).apply {
-            text = "Privacy: only the focused app's non-sensitive accessibility elements and your recorded speech clips are sent to Gemini. Password fields, keyboard windows, System UI and notifications are excluded. Known banking/payment, email and messaging apps are blocked locally. The API key is encrypted with Android Keystore and is never logged."
+            text = "Testing: Genie may attach a recent screen image during an active request, including while the keyboard or ordinary system overlays are visible. Images are still withheld when sensitive accessibility fields are detected or multiple apps are visible. App content can still contain private information; avoid testing on screens with secrets. Your API key remains encrypted with Android Keystore and is not logged."
             textSize = 12f
             setPadding(0, dp(22), 0, 0)
         }
@@ -158,6 +158,11 @@ class MainActivity : Activity() {
     }
 
     private fun startGenieOverlay() {
+        if (!isAccessibilityEnabled(this)) {
+            Toast.makeText(this, "Enable Genie screen observation before starting voice automation.", Toast.LENGTH_LONG).show()
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            return
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
             Toast.makeText(this, "Grant floating-window permission first.", Toast.LENGTH_LONG).show()
             requestOverlayPermission()

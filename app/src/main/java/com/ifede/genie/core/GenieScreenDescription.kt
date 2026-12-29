@@ -7,7 +7,7 @@ data class ScreenBounds(val left: Int, val top: Int, val right: Int, val bottom:
 
 /** Compact model-readable screen format. Coordinates are normalized to 0..1000. */
 object GenieScreenDescription {
-    const val VERSION = 1
+    const val VERSION = 2
     private const val MAX_COORD = 1000
 
     fun describe(snapshot: ScreenSnapshot, limit: Int = 100): String = buildString {
@@ -15,12 +15,23 @@ object GenieScreenDescription {
         append("\nAPP: ").append(snapshot.packageName ?: "unknown")
         append("\nSCREEN: ").append(snapshot.screenWidthPx).append('x').append(snapshot.screenHeightPx)
         append("\nOBSERVATION: ").append(snapshot.observationId)
+        append("\nVISUAL_FRAME: ").append(if (snapshot.visualFrameAvailable) "AVAILABLE" else "UNAVAILABLE")
+        append("\nWINDOWS: ").append(snapshot.observedWindows.size)
         append("\nSTATE: ").append(inferState(snapshot))
         snapshot.changeSummary?.takeIf { it.isNotBlank() }?.let {
             append("\nCHANGES_SINCE_LAST_OBSERVATION: ").append(it)
         }
         val allFocusedElements = focusedElements(snapshot)
-        val elements = allFocusedElements.take(limit)
+        // Keep the most useful actionable controls in the compact model context.
+        // Preserve original IDs; sorting changes presentation order only.
+        val prioritized = allFocusedElements.sortedWith(
+            compareByDescending<ScreenElement> { it.visible && it.enabled }
+                .thenByDescending { it.clickable || it.editable || it.scrollable }
+                .thenBy { it.bounds?.top ?: Int.MAX_VALUE }
+                .thenBy { it.id }
+        )
+        val elements = prioritized.take(limit)
+        val includedIds = elements.map { it.id }.toSet()
         append("\nELEMENTS: ").append(elements.size)
         elements.forEach { element ->
             append("\nE").append(element.id)
@@ -33,6 +44,9 @@ object GenieScreenDescription {
                 append(" POS=").append(position(b))
             }
             append(" ACTIONS=").append(actions(element))
+                .append(" ORIGIN=ACCESSIBILITY")
+                .append(" CONFIDENCE=").append(confidence(element))
+            element.parentId?.takeIf { it in includedIds }?.let { append(" PARENT=E").append(it) }
             if (!element.visible) append(" VISIBLE=NO")
             if (!element.enabled) append(" ENABLED=NO")
         }
@@ -101,6 +115,12 @@ object GenieScreenDescription {
         else -> "TEXT"
     }
 
+    private fun confidence(element: ScreenElement): String = when {
+        !element.visible || !element.enabled -> "LOW"
+        element.label.isBlank() || element.bounds == null -> "MEDIUM"
+        else -> "HIGH"
+    }
+
     private fun actions(element: ScreenElement): String = buildList {
         if (element.clickable) add("TAP")
         if (element.editable) add("TYPE")
@@ -112,7 +132,9 @@ object GenieScreenDescription {
 
     private fun signature(element: ScreenElement): String =
         listOf(element.role, element.label, element.bounds?.toString().orEmpty(),
-            element.clickable.toString(), element.editable.toString(), element.scrollable.toString()).joinToString("|")
+            element.clickable.toString(), element.editable.toString(), element.scrollable.toString(),
+            element.visible.toString(), element.enabled.toString(), element.sensitive.toString(),
+            element.parentId?.toString().orEmpty()).joinToString("|")
 
     private fun shortElement(element: ScreenElement): String =
         normalizeRole(element.role) + "#" + element.id + ":" + safe(element.label).ifBlank { "unlabelled" }

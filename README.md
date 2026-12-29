@@ -1,57 +1,55 @@
 # Genie
 
-Genie is an Android assistant designed to help users operate their phones through a screen-aware, user-controlled automation system represented by a movable floating character.
-
-## Project principles
-
-1. Reliability before features.
-2. User control and an always-available stop mechanism.
-3. Local-first screen inspection and privacy filtering.
-4. One action at a time, followed by verification.
-5. AI providers are replaceable; the app must remain useful without an AI connection.
-6. Support lower-memory Android devices; optional local models must not be required.
+Genie is an Android voice assistant with a movable floating character. Gemini interprets spoken requests and screen context; Genie builds screen observations locally, validates proposed actions, executes Android interactions through AccessibilityService, and checks the result.
 
 ## Current implementation
 
-The repository now contains an initial Android app project:
+- Kotlin Android app, minimum API 26, compile/target SDK 35.
+- Encrypted Gemini API-key storage using Android Keystore.
+- Voice capture with adaptive voice activity detection, WAV conversion, Gemini requests and text-to-speech.
+- Dynamic Gemini model discovery with bounded fallback for unavailable models and transient upstream 5xx errors; quota/authentication errors do not fan out.
+- Event-driven accessibility observation and compact GSDL v2 descriptions.
+- Android 11+ screenshot capture for visual context during user-started reasoning/task requests.
+- GCL v1 commands: TAP, TAP_AT, TYPE, SCROLL_FORWARD, SCROLL_BACKWARD, SWIPE, BACK, HOME, WAIT, OBSERVE and END.
+- Bounded sequential task engine with progress, cancellation, approval pauses, fresh-screen continuation and stop-on-uncertainty behavior.
+- Local action validation, stale-target rejection and an always-available Stop control.
+- Unit tests and GitHub Actions build/test workflow.
 
-- Kotlin Android app, minimum Android 8.0 (API 26), compile/target SDK 35.
-- Main setup screen for overlay permission and Accessibility settings.
-- Movable animated vector Genie character with a compact control panel and Stop control.
-- Foreground service for the visible overlay.
-- Accessibility-based on-device screen observation with temporary numbered element IDs.
-- Versioned action contract for click, text entry, scroll and Back.
-- Local validation, stale-observation invalidation, approval gates for risky/unlabelled clicks, and delayed post-action verification.
-- Initial JUnit tests for action schema validation and confirmation policy.
-- GitHub Actions workflow configured for unit tests and debug compilation; execution status still needs confirmation.
-- Password fields are masked in observations.
-- No AI provider, network permission, screenshot capture, saved routines or APK build is included yet.
+## Architecture principles
 
-## Development stages
+1. Reliability before feature count.
+2. Gemini proposes; local Genie policy validates; Android executes.
+3. Bind every action to a current screen observation.
+4. Do not repeat an uncertain action automatically.
+5. Verify the action outcome before continuing a task.
+6. Keep API keys and screen processing local until a user-started request requires remote reasoning.
+7. Preserve a visible Stop control.
 
-1. Floating character and controls — initial implementation present; device testing remains.
-2. Accessibility screen observation — initial implementation present; API/device testing and screenshot capability remain.
-3. Guarded execution — core implementation present; automated and real-device verification remains.
-4. App-specific notes and saved routines.
-5. AI provider adapters and model integrations.
-6. Speech and background workflows.
-7. Advanced automation and enterprise workflows.
+## Screen privacy
 
-## Build
+Genie builds its accessibility description from application windows and excludes non-application windows from the model's ordinary GSDL context. Screenshot attachment is withheld when sensitive accessibility fields are detected or more than one application window is visible. Ordinary keyboards and system overlays are allowed during the current testing phase. A screenshot can still contain private content visible inside the application itself; users should avoid starting a request on screens containing information they do not want to share. Password values are masked and detected sensitive fields block the screen context from being sent.
 
-Open this repository as an Android project in AndroidIDE or Android Studio and allow Gradle sync. Use JDK 17 and Android SDK platform 35. The repository currently does not include a generated APK or a Gradle wrapper binary.
+The Gemini API key is encrypted using Android Keystore and is not logged. Genie does not store screenshot history; it retains only the newest compressed frame in memory for a short-lived observation.
 
-See docs/ARCHITECTURE.md, docs/ROADMAP.md and docs/TESTING.md.
+## Setup
 
-## Privacy and safety baseline
+1. Install the debug build.
+2. Open Genie and save a Google AI Studio API key.
+3. Grant floating-window permission.
+4. Enable Genie under Android Accessibility settings.
+5. Return to Genie and start the floating assistant.
+6. Keep the Stop control available while testing.
 
-- This build has no AI provider integration and does not request Internet access.
-- Screen observation stays on-device; password fields are masked.
-- Confirm before clicking controls whose labels indicate send, submit, purchase, payment, deletion, transfer, confirmation or publishing. Unlabelled clickable controls also require approval.
-- Stop immediately when the user activates Stop.
-- Do not retry an uncertain action until the current screen has been re-observed.
-- Keep API keys out of source control.
+The voice automation start flow checks that Accessibility is enabled before starting. Screenshot capture requires Android 11 or newer; older versions use accessibility-only screen context.
 
-## Repository status
+## Build and validation
 
-The existing Phone Command Player 2.1 APK is a reference point only; no code or behavior is assumed to be correct until reviewed. The current source has not yet been built or tested on a device. No APK or release build is to be produced without the user's explicit approval.
+Open the repository in Android Studio or AndroidIDE with JDK 17 and Android SDK platform 35. GitHub Actions runs unit tests, Kotlin/resource compilation and a debug APK build on pushes.
+
+A passing CI build does not prove device-specific screenshot capture, touch injection, voice latency or multi-screen task behavior. Those still require physical-device tests.
+
+## Project status
+
+The current implementation is developed in stacked draft pull requests. PR #9 contains the multi-step task engine and GSDL v2 layer. Do not merge the draft stack or treat CI success as physical-device validation without explicit review and testing.
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/GCL_TASK_ENGINE.md](docs/GCL_TASK_ENGINE.md) and [docs/GSDL_SPEC.md](docs/GSDL_SPEC.md).
