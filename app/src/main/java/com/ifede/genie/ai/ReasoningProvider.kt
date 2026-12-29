@@ -1,6 +1,7 @@
 package com.ifede.genie.ai
 
 import com.ifede.genie.core.GenieActionType
+import com.ifede.genie.core.GenieCommand
 import com.ifede.genie.core.ScreenElement
 import com.ifede.genie.core.ScreenSnapshot
 import java.net.HttpURLConnection
@@ -22,7 +23,8 @@ data class ReasoningReply(
     val heard: String,
     val kind: String,
     val say: String,
-    val action: ProposedAction?
+    val action: ProposedAction?,
+    val commands: List<GenieCommand> = emptyList()
 )
 
 data class ReasoningRequest(
