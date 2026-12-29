@@ -64,6 +64,9 @@ class OverlayService : Service() {
     private var latestVoiceMessage = "Tap the character to start a voice session."
     private var latestProposal = ""
     private var taskEngine: GenieTaskEngine? = null
+    private var taskObservationSnapshot: ScreenSnapshot? = null
+    private var activeTaskGoal: String = ""
+    private val taskProgressLog = mutableListOf<String>()
     private var lastDisplayedSnapshot: ScreenSnapshot? = null
     private var travelAnimator: ValueAnimator? = null
     private var lastManualMoveAt = 0L
@@ -208,11 +211,15 @@ class OverlayService : Service() {
             latestProposal = "Task was not started: accessibility service is unavailable."
             return latestProposal
         }
+        taskEngine?.cancel()
+        activeTaskGoal = reply.heard
+        taskObservationSnapshot = snapshot
+        taskProgressLog.clear()
         val engine = GenieTaskEngine(
             schedule = { delay, block -> handler.postDelayed(block, delay) },
             executor = object : GenieTaskExecutor {
                 override fun execute(command: GenieCommand, completion: (ActionResult) -> Unit) {
-                    executeTaskCommand(service, snapshot, command, completion)
+                    executeTaskCommand(service, command, completion)
                 }
                 override fun approvePending(completion: (ActionResult) -> Unit) {
                     service.approvePendingAction(completion)
@@ -220,12 +227,15 @@ class OverlayService : Service() {
             },
             onProgress = { progress ->
                 handler.post {
+                    taskProgressLog += progress.message
+                    while (taskProgressLog.size > 20) taskProgressLog.removeAt(0)
                     latestVoiceMessage = progress.message
                     latestProposal = "Task: ${progress.goal}\nProgress: ${progress.currentStep}/${progress.totalSteps}\nState: ${progress.state}"
                     updatePanelVoiceStatus()
                 }
             }
         )
+        taskEngine = engine
         val plan = GenieTaskPlan(
             id = "task-" + System.currentTimeMillis(),
             goal = reply.heard,
@@ -235,23 +245,68 @@ class OverlayService : Service() {
             latestProposal = "Genie could not start this task plan."
             return latestProposal
         }
-        taskEngine?.cancel()
-        taskEngine = engine
         latestProposal = "Task: ${reply.heard}\nCommands: ${reply.commands.size}\nState: RUNNING"
-        return "Starting the task. Genie will verify each step before continuing."
+        return "Starting the task. Genie will verify each step and ask Gemini for fresh instructions when the screen needs re-evaluation."
     }
 
     private fun executeTaskCommand(
         service: GenieAccessibilityService,
-        sourceSnapshot: ScreenSnapshot,
         command: GenieCommand,
         completion: (ActionResult) -> Unit
     ) {
         if (command == GenieCommand.Observe) {
             val fresh = service.observeScreen()
-            completion(ActionResult(ActionResultCode.VERIFIED, "Screen observed: " + (fresh.packageName ?: "unknown app")))
+            taskObservationSnapshot = fresh
+            val context = taskProgressLog.takeLast(12).joinToString("\n")
+                .ifBlank { "The task has started. Continue from the current screen and do not repeat completed work." }
+            val accepted = voiceController?.continueTask(
+                activeTaskGoal, context, fresh,
+                onResult = { nextReply, nextSnapshot ->
+                    taskObservationSnapshot = nextSnapshot
+                    when (nextReply.kind) {
+                        "task" -> {
+                            if (taskEngine?.append(nextReply.commands) == true) {
+                                completion(ActionResult(ActionResultCode.VERIFIED, "Gemini planned the next task segment."))
+                            } else {
+                                completion(ActionResult(ActionResultCode.EXECUTION_FAILED, "Gemini returned no usable next commands or the task command limit was reached."))
+                            }
+                        }
+                        "action" -> {
+                            val nextCommand = nextReply.action?.let(::commandFromProposedAction)
+                            if (nextCommand != null && taskEngine?.append(listOf(nextCommand)) == true) {
+                                completion(ActionResult(ActionResultCode.VERIFIED, "Gemini planned the next action."))
+                            } else {
+                                completion(ActionResult(ActionResultCode.EXECUTION_FAILED, "Gemini returned an invalid next action."))
+                            }
+                        }
+                        "done" -> {
+                            if (taskEngine?.append(listOf(GenieCommand.End)) == true) {
+                                completion(ActionResult(ActionResultCode.VERIFIED, "Gemini confirmed the task is complete."))
+                            } else {
+                                completion(ActionResult(ActionResultCode.EXECUTION_FAILED, "Could not close the completed task."))
+                            }
+                        }
+                        else -> {
+                            latestVoiceMessage = nextReply.say
+                            taskEngine?.cancel()
+                            updatePanelVoiceStatus()
+                            completion(ActionResult(ActionResultCode.STOPPED, nextReply.say))
+                        }
+                    }
+                },
+                onFailure = { message ->
+                    completion(ActionResult(ActionResultCode.EXECUTION_FAILED, "Task continuation failed: " + message))
+                }
+            ) ?: false
+            if (!accepted) completion(ActionResult(ActionResultCode.EXECUTION_FAILED, "Genie could not request the next task step."))
             return
         }
+
+        val sourceSnapshot = taskObservationSnapshot
+            ?: run {
+                completion(ActionResult(ActionResultCode.REJECTED_TARGET, "Genie has no current task observation."))
+                return
+            }
         val type: GenieActionType
         val targetId: Int?
         val text: String?
@@ -277,13 +332,13 @@ class OverlayService : Service() {
         }
         val fresh = service.observeScreen()
         if (fresh.packageName != sourceSnapshot.packageName) {
-            completion(ActionResult(ActionResultCode.REJECTED_PACKAGE, "The active app changed. Task paused; Gemini must re-evaluate the new screen."))
+            completion(ActionResult(ActionResultCode.REJECTED_PACKAGE, "The active app changed. Task paused; an OBSERVE command is required before continuing."))
             return
         }
         val resolvedTargetId = if (targetId == null) null else {
             val original = sourceSnapshot.elements.firstOrNull { it.id == targetId }
             if (original == null) {
-                completion(ActionResult(ActionResultCode.REJECTED_TARGET, "Task target was not present in the original screen observation."))
+                completion(ActionResult(ActionResultCode.REJECTED_TARGET, "Task target was not present in the current task observation."))
                 return
             }
             val matches = fresh.elements.filter { candidate ->
@@ -304,19 +359,30 @@ class OverlayService : Service() {
         }
         service.execute(
             GenieAction(
-                type = type,
-                targetId = resolvedTargetId,
-                text = text,
-                swipeStartX = swipeStartX,
-                swipeStartY = swipeStartY,
-                swipeEndX = swipeEndX,
-                swipeEndY = swipeEndY,
+                type = type, targetId = resolvedTargetId, text = text,
+                swipeStartX = swipeStartX, swipeStartY = swipeStartY,
+                swipeEndX = swipeEndX, swipeEndY = swipeEndY,
                 swipeDurationMs = swipeDurationMs,
-                observationId = fresh.observationId,
-                expectedPackage = fresh.packageName
+                observationId = fresh.observationId, expectedPackage = fresh.packageName
             ),
             completion
         )
+    }
+
+    private fun commandFromProposedAction(action: ProposedAction): GenieCommand? = when (action.type) {
+        GenieActionType.CLICK -> action.targetId?.let(GenieCommand::Tap)
+        GenieActionType.TYPE_TEXT -> action.targetId?.let { id -> action.text?.let { GenieCommand.TypeText(id, it) } }
+        GenieActionType.SCROLL_FORWARD -> action.targetId?.let(GenieCommand::ScrollForward)
+        GenieActionType.SCROLL_BACKWARD -> action.targetId?.let(GenieCommand::ScrollBackward)
+        GenieActionType.SWIPE -> {
+            val sx = action.swipeStartX ?: return null
+            val sy = action.swipeStartY ?: return null
+            val ex = action.swipeEndX ?: return null
+            val ey = action.swipeEndY ?: return null
+            val duration = action.swipeDurationMs ?: return null
+            GenieCommand.Swipe(sx, sy, ex, ey, duration)
+        }
+        GenieActionType.GLOBAL_BACK -> GenieCommand.Back
     }
 
     private fun startAsForeground() {
@@ -458,6 +524,7 @@ class OverlayService : Service() {
     }
 
     private fun toggleVoiceSession() {
+        if (voiceController?.isActive() == true) taskEngine?.cancel()
         voiceController?.toggle()
     }
 
