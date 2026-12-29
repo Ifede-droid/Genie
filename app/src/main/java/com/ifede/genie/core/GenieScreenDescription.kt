@@ -19,10 +19,8 @@ object GenieScreenDescription {
         snapshot.changeSummary?.takeIf { it.isNotBlank() }?.let {
             append("\nCHANGES_SINCE_LAST_OBSERVATION: ").append(it)
         }
-        val elements = snapshot.elements.filter { element ->
-            snapshot.observedWindows.none { it.type == "APPLICATION" && it.packageName == snapshot.packageName } ||
-                snapshot.observedWindows.any { it.type == "APPLICATION" && it.packageName == snapshot.packageName && it.windowId == element.sourceWindowId }
-        }.take(limit)
+        val allFocusedElements = focusedElements(snapshot)
+        val elements = allFocusedElements.take(limit)
         append("\nELEMENTS: ").append(elements.size)
         elements.forEach { element ->
             append("\nE").append(element.id)
@@ -38,7 +36,7 @@ object GenieScreenDescription {
             if (!element.visible) append(" VISIBLE=NO")
             if (!element.enabled) append(" ENABLED=NO")
         }
-        if (snapshot.elements.size > limit) append("\nTRUNCATED: ").append(snapshot.elements.size - limit)
+        if (allFocusedElements.size > limit) append("\nTRUNCATED: ").append(allFocusedElements.size - limit)
     }
 
     fun diff(previous: ScreenSnapshot?, current: ScreenSnapshot, limit: Int = 18): String {
@@ -46,8 +44,10 @@ object GenieScreenDescription {
         if (previous.packageName != current.packageName) {
             return "APP_CHANGED " + (previous.packageName ?: "unknown") + " -> " + (current.packageName ?: "unknown")
         }
-        val old = previous.elements.associateBy { signature(it) }
-        val fresh = current.elements.associateBy { signature(it) }
+        val oldElements = focusedElements(previous)
+        val freshElements = focusedElements(current)
+        val old = oldElements.associateBy { signature(it) }
+        val fresh = freshElements.associateBy { signature(it) }
         val added = fresh.keys - old.keys
         val removed = old.keys - fresh.keys
         val changes = mutableListOf<String>()
@@ -56,6 +56,15 @@ object GenieScreenDescription {
             old[key]?.let { changes += "REMOVED " + shortElement(it) }
         }
         return if (changes.isEmpty()) "NO_RELEVANT_ELEMENT_CHANGE" else changes.joinToString("; ")
+    }
+
+    private fun focusedElements(snapshot: ScreenSnapshot): List<ScreenElement> {
+        val app = snapshot.packageName ?: return emptyList()
+        val appWindows = snapshot.observedWindows
+            .filter { it.type == "APPLICATION" && it.packageName == app }
+            .map { it.windowId }.toSet()
+        return if (appWindows.isEmpty()) emptyList()
+            else snapshot.elements.filter { it.sourceWindowId in appWindows }
     }
 
     private fun normalize(b: ScreenBounds, width: Int, height: Int): ScreenBounds {
@@ -74,7 +83,7 @@ object GenieScreenDescription {
     }
 
     private fun inferState(snapshot: ScreenSnapshot): String {
-        val text = snapshot.elements.joinToString(" ") { it.label }.lowercase()
+        val text = focusedElements(snapshot).joinToString(" ") { it.label }.lowercase()
         return when {
             text.contains("search results") -> "SEARCH_RESULTS"
             snapshot.elements.any { it.role == "input" && it.label.isBlank() } -> "INPUT_READY"
