@@ -72,9 +72,6 @@ class OverlayService : Service() {
     }
 
     private var taskEngine: GenieTaskEngine? = null
-    private var taskObservationSnapshot: ScreenSnapshot? = null
-    private var activeTaskGoal: String = ""
-    private val taskProgressLog = mutableListOf<String>()
     private var lastDisplayedSnapshot: ScreenSnapshot? = null
     private var travelAnimator: ValueAnimator? = null
     private var lastManualMoveAt = 0L
@@ -289,9 +286,6 @@ class OverlayService : Service() {
             commands = reply.commands
         )
         val context = TaskRunContext(plan.id, plan.goal, snapshot)
-        activeTaskGoal = reply.heard
-        taskObservationSnapshot = snapshot
-        taskProgressLog.clear()
 
         lateinit var engine: GenieTaskEngine
         engine = GenieTaskEngine(
@@ -310,8 +304,6 @@ class OverlayService : Service() {
                     if (taskEngine !== engine) return@post
                     context.progressLog += progress.message
                     while (context.progressLog.size > 20) context.progressLog.removeAt(0)
-                    taskProgressLog.clear()
-                    taskProgressLog.addAll(context.progressLog)
                     latestVoiceMessage = progress.message
                     latestProposal = "Task: ${progress.goal}\nProgress: ${progress.currentStep}/${progress.totalSteps}\nState: ${progress.state}"
                     if (progress.state == GenieTaskState.COMPLETED || progress.state == GenieTaskState.FAILED || progress.state == GenieTaskState.WAITING_FOR_APPROVAL) {
@@ -344,7 +336,6 @@ class OverlayService : Service() {
         if (command == GenieCommand.Observe) {
             val fresh = service.observeScreen()
             context.snapshot = fresh
-            taskObservationSnapshot = fresh
             val progressContext = context.progressLog.takeLast(12).joinToString("\n")
                 .ifBlank { "The task has started. Continue from the current screen and do not repeat completed work." }
             val accepted = voiceController?.continueTask(
@@ -354,7 +345,6 @@ class OverlayService : Service() {
                         null
                     } else {
                         context.snapshot = nextSnapshot
-                        taskObservationSnapshot = nextSnapshot
                         when (nextReply.kind) {
                             "task" -> {
                                 if (engine.append(nextReply.commands)) {
