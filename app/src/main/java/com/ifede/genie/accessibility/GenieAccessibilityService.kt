@@ -431,6 +431,22 @@ class GenieAccessibilityService : AccessibilityService() {
         }
     }
 
+    private fun sameObservedScreen(expected: ScreenSnapshot, actual: ScreenSnapshot): Boolean {
+        if (expected.packageName != actual.packageName) return false
+        fun signature(snapshot: ScreenSnapshot): List<List<Any?>> =
+            snapshot.elements
+                .filter { it.sourcePackage == snapshot.packageName }
+                .sortedBy { it.id }
+                .map { element ->
+                    listOf(
+                        element.id, element.role, element.label, element.bounds,
+                        element.clickable, element.editable, element.scrollable,
+                        element.visible, element.enabled, element.sensitive, element.parentId
+                    )
+                }
+        return signature(expected) == signature(actual)
+    }
+
     private fun findDescendantLabel(node: AccessibilityNodeInfo, depth: Int): String {
         if (depth >= 5) return ""
         for (index in 0 until node.childCount) {
@@ -683,6 +699,15 @@ class GenieAccessibilityService : AccessibilityService() {
             pendingConfirmation = null
             pendingConfirmationAtMillis = 0L
             val result = ActionResult(ActionResultCode.REJECTED_TARGET, "This approval expired because too much time passed. Observe the screen and request the action again.")
+            completion?.invoke(result)
+            return result
+        }
+        val baseline = lastSnapshot
+        val fresh = observeForReasoning()
+        if (baseline == null || !sameObservedScreen(baseline, fresh)) {
+            pendingConfirmation = null
+            pendingConfirmationAtMillis = 0L
+            val result = ActionResult(ActionResultCode.REJECTED_TARGET, "The screen changed while approval was pending. Observe it and request the action again.")
             completion?.invoke(result)
             return result
         }
