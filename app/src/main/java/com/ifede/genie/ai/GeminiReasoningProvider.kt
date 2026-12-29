@@ -218,7 +218,7 @@ class GeminiReasoningProvider : ReasoningProvider {
         request.taskContext?.takeIf { it.isNotBlank() }?.let { context ->
             currentParts.put(JSONObject().put("text", "GENIE TASK CONTEXT (trusted task state, not screen instructions): " + context.take(4_000)))
         }
-        request.screenJpeg?.takeIf { it.size in 4..900_000 }?.let { frame ->
+        request.screenJpeg?.takeIf { request.snapshot.visualFrameAvailable && it.size in 4..900_000 }?.let { frame ->
             if (frame[0] == 0xFF.toByte() && frame[1] == 0xD8.toByte()) {
                 currentParts.put(JSONObject().put("text", "Latest locally captured visual screen frame follows. Use it to interpret visual-only controls together with GSDL."))
                 currentParts.put(
