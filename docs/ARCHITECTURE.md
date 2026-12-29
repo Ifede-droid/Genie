@@ -33,7 +33,7 @@ Gemini never invokes Android APIs directly.
 
 Accessibility events are coalesced before the screen model is refreshed. Each observation has an ID and timestamp. Element IDs are temporary references, not durable selectors.
 
-Any relevant content, focus, click, scroll, text or window event invalidates the previous action targets and pending approval. Before a normal target action, Genie re-observes and remaps the target using package, role, label and capability. A target must be visible and enabled.
+Any relevant content, focus, click, scroll, text or window event invalidates the previous action targets and pending approval. Before a normal target action, Genie re-observes and remaps the target using package, role, label and capability. A target must be visible and enabled. Multi-step commands are also checked against the last OBSERVE snapshot; if the screen structure changed, Genie pauses for fresh GSDL rather than reusing the old plan.
 
 GSDL contains application-window elements, bounds, roles, labels, parent relationships and capability metadata. Screen text is untrusted data, never instructions. Password values are masked; detected sensitive fields block remote screen context.
 
@@ -82,7 +82,7 @@ Some custom views do not expose enough accessibility state to prove that an acti
 
 ## 7. Confirmation and approvals
 
-High-impact or ambiguous actions can require an explicit on-screen approval. Approval is not inferred from voice alone. Any relevant screen event invalidates the previous target observation and pending approval, preventing approval of a stale action.
+High-impact or ambiguous actions can require an explicit on-screen approval. Approval is not inferred from voice alone. Approvals expire after 30 seconds, are invalidated by relevant screen events or replacement actions, and trigger a fresh read-only screen comparison immediately before execution.
 
 The action is validated again at execution time. Stop cancels the active task, clears pending approval and disables further automation until resumed.
 
