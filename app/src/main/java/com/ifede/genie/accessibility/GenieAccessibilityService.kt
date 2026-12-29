@@ -237,7 +237,10 @@ class GenieAccessibilityService : AccessibilityService() {
                     AccessibilityWindowInfo.TYPE_SYSTEM -> {
                         val bounds = Rect()
                         window.getBoundsInScreen(bounds)
-                        bounds.width().toLong() * bounds.height().toLong() >= screenArea / 8L
+                        val area = bounds.width().toLong() * bounds.height().toLong()
+                        val wideOverlay = bounds.width() >= resources.displayMetrics.widthPixels / 2 &&
+                            bounds.height() >= resources.displayMetrics.heightPixels / 20
+                        area >= screenArea / 20L || wideOverlay
                     }
                     else -> false
                 }
