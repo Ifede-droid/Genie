@@ -16,7 +16,7 @@ GSDL is a compact, plain-text description generated locally by Genie from Androi
 
 Example:
 
-    E12 TYPE=BUTTON TEXT="Install" B=650,180,940,235 C=795,207 POS=TOP_RIGHT ACTIONS=TAP ORIGIN=ACCESSIBILITY
+    E12 TYPE=BUTTON TEXT="Install" B=650,180,940,235 C=795,207 POS=TOP_RIGHT ACTIONS=TAP ORIGIN=ACCESSIBILITY PARENT=E4
 
 Supported initial types include TEXT, BUTTON, INPUT, CONTROL and SCROLL_AREA. Visible and enabled interactive controls are prioritized when the compact element limit is reached; original element IDs are preserved.
 
@@ -29,6 +29,7 @@ Supported initial types include TEXT, BUTTON, INPUT, CONTROL and SCROLL_AREA. Vi
 - VISUAL_FRAME: AVAILABLE or UNAVAILABLE; indicates whether a fresh locally captured image accompanies the reasoning request.
 - WINDOWS: number of observed Android windows.
 - ORIGIN: ACCESSIBILITY for elements sourced from the accessibility tree.
+- PARENT: parent element ID when the accessibility hierarchy exposes a useful parent.
 - STATE: lightweight inferred screen state.
 - CHANGES_SINCE_LAST_OBSERVATION: compact change summary when available.
 
@@ -50,6 +51,5 @@ Gemini receives a complete focused-app GSDL description with each reasoning requ
 ## Remaining extensions
 
 - Local on-device recognition and semantic labels for visual-only elements.
-- Parent/child and relative spatial relationships.
 - Confidence and ambiguity metadata for visual interpretations.
 - More advanced task-aware relevance filtering and incremental GSDL diffs.
