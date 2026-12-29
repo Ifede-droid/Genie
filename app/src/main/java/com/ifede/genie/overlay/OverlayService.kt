@@ -134,7 +134,7 @@ class OverlayService : Service() {
                         val fresh = service.observeScreen()
                         if (fresh.packageName != snapshot.packageName) {
                             ActionResult(ActionResultCode.REJECTED_PACKAGE, "The active app changed while Genie was reasoning. Please try again.")
-                        } else if (reply.action.type == GenieActionType.GLOBAL_BACK) {
+                        } else if (reply.action.type in setOf(GenieActionType.GLOBAL_BACK, GenieActionType.GLOBAL_HOME)) {
                             service.execute(GenieAction(
                                 type = reply.action.type,
                                 observationId = fresh.observationId,
