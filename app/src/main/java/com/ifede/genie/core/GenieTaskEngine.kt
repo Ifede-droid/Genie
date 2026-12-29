@@ -91,4 +91,6 @@ class GenieTaskEngine(
         val active = plan ?: return
         onProgress(GenieTaskProgress(active.id, active.goal, state, (index + 1).coerceAtMost(active.commands.size), active.commands.size, message))
     }
+
+    companion object { const val MAX_TASK_COMMANDS = 64 }
 }
