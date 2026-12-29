@@ -41,6 +41,15 @@ class GenieTaskEngine(
         return true
     }
 
+    @Synchronized fun append(commands: List<GenieCommand>): Boolean {
+        val active = plan ?: return false
+        if (state != GenieTaskState.RUNNING || commands.isEmpty() ||
+            active.commands.size + commands.size > MAX_TASK_COMMANDS) return false
+        plan = active.copy(commands = active.commands + commands)
+        publish("Task plan updated with " + commands.size + " additional command(s).")
+        return true
+    }
+
     @Synchronized fun currentState(): GenieTaskState = state
 
     private fun runNext(token: Long) {
