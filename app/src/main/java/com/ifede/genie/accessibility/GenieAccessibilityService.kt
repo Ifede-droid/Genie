@@ -74,9 +74,6 @@ class GenieAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val changedEvent = event ?: return
         val eventPackage = changedEvent.packageName?.toString() ?: return
-        if (eventPackage != packageName && currentPackage != null && eventPackage != currentPackage) {
-            invalidateObservation()
-        }
         val relevant = when (changedEvent.eventType) {
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED,
@@ -89,6 +86,8 @@ class GenieAccessibilityService : AccessibilityService() {
             else -> false
         }
         if (!relevant) return
+        // Any content/focus/window change invalidates old node IDs and pending approvals.
+        invalidateObservation()
         // Coalesce bursts (such as list rebinding during scrolling) into one read.
         scheduleScreenObservation(SCREEN_OBSERVATION_DEBOUNCE_MS)
     }
@@ -115,10 +114,15 @@ class GenieAccessibilityService : AccessibilityService() {
         val previousTimestamp = latestFrameAtMillis
         handler.post { requestScreenshot() }
         val deadline = System.currentTimeMillis() + timeoutMs.coerceIn(100L, 2_000L)
+        var lastRequestAt = 0L
         while (System.currentTimeMillis() < deadline) {
-            val capturedAt = latestFrameAtMillis
-            val frame = latestFrameJpeg
-            if (frame != null && capturedAt > previousTimestamp) return frame.copyOf()
+            val frame = latestScreenJpeg(500L)
+            if (frame != null && latestFrameAtMillis > previousTimestamp) return frame
+            val now = System.currentTimeMillis()
+            if (now - lastRequestAt >= 150L) {
+                handler.post { requestScreenshot() }
+                lastRequestAt = now
+            }
             try {
                 Thread.sleep(25L)
             } catch (_: InterruptedException) {
@@ -136,9 +140,13 @@ class GenieAccessibilityService : AccessibilityService() {
     private fun requestScreenshot() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || !automationEnabled) return
         val captureSnapshot = latestAwarenessSnapshot
+        val hasNonApplicationWindow = runCatching {
+            windows.any { it.type != AccessibilityWindowInfo.TYPE_APPLICATION }
+        }.getOrDefault(true)
         if (captureSnapshot == null ||
             captureSnapshot.elements.any { it.sensitive } ||
-            captureSnapshot.observedWindows.any { it.type != "APPLICATION" }) {
+            captureSnapshot.observedWindows.any { it.type != "APPLICATION" } ||
+            hasNonApplicationWindow) {
             latestFrameJpeg = null
             latestFrameAtMillis = 0L
             latestFrameObservationId = -1L
@@ -240,11 +248,7 @@ class GenieAccessibilityService : AccessibilityService() {
     }
 
     private fun findTargetRoots(): List<Pair<AccessibilityWindowInfo, AccessibilityNodeInfo>> {
-        val eligible = setOf(
-            AccessibilityWindowInfo.TYPE_APPLICATION,
-            AccessibilityWindowInfo.TYPE_INPUT_METHOD,
-            AccessibilityWindowInfo.TYPE_SYSTEM
-        )
+        val eligible = setOf(AccessibilityWindowInfo.TYPE_APPLICATION)
         return windows.asSequence().filter { it.type in eligible }
             .sortedByDescending { it.layer }
             .mapNotNull { window ->
