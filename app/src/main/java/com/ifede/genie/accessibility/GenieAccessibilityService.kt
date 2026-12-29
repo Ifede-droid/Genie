@@ -144,13 +144,10 @@ class GenieAccessibilityService : AccessibilityService() {
     private fun requestScreenshot() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || !automationEnabled) return
         val captureSnapshot = latestAwarenessSnapshot
-        val hasNonApplicationWindow = runCatching {
-            windows.any { it.type != AccessibilityWindowInfo.TYPE_APPLICATION }
-        }.getOrDefault(true)
         if (captureSnapshot == null ||
             containsSensitiveScreenContent(captureSnapshot) ||
             captureSnapshot.observedWindows.any { it.type != "APPLICATION" } ||
-            hasNonApplicationWindow) {
+            hasBlockingNonApplicationWindow()) {
             latestFrameJpeg = null
             latestFrameAtMillis = 0L
             latestFrameObservationId = -1L
@@ -227,6 +224,25 @@ class GenieAccessibilityService : AccessibilityService() {
         } catch (_: Exception) {
             if (screenshotSequence.get() == requestId) screenshotInFlight.set(false)
         }
+    }
+
+    private fun hasBlockingNonApplicationWindow(): Boolean {
+        val screenArea = resources.displayMetrics.widthPixels.toLong() *
+            resources.displayMetrics.heightPixels.toLong()
+        if (screenArea <= 0L) return true
+        return runCatching {
+            windows.any { window ->
+                when (window.type) {
+                    AccessibilityWindowInfo.TYPE_INPUT_METHOD -> true
+                    AccessibilityWindowInfo.TYPE_SYSTEM -> {
+                        val bounds = Rect()
+                        window.getBoundsInScreen(bounds)
+                        bounds.width().toLong() * bounds.height().toLong() >= screenArea / 8L
+                    }
+                    else -> false
+                }
+            }
+        }.getOrDefault(true)
     }
 
     private fun containsSensitiveScreenContent(snapshot: ScreenSnapshot): Boolean {
