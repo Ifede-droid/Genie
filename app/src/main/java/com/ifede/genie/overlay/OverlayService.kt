@@ -63,6 +63,14 @@ class OverlayService : Service() {
     private var voiceState = "Idle"
     private var latestVoiceMessage = "Tap the character to start a voice session."
     private var latestProposal = ""
+    private class TaskRunContext(
+        val id: String,
+        val goal: String,
+        var snapshot: ScreenSnapshot
+    ) {
+        val progressLog = mutableListOf<String>()
+    }
+
     private var taskEngine: GenieTaskEngine? = null
     private var taskObservationSnapshot: ScreenSnapshot? = null
     private var activeTaskGoal: String = ""
@@ -275,23 +283,35 @@ class OverlayService : Service() {
             return latestProposal
         }
         cancelActiveTask()
+        val plan = GenieTaskPlan(
+            id = "task-" + System.currentTimeMillis(),
+            goal = reply.heard,
+            commands = reply.commands
+        )
+        val context = TaskRunContext(plan.id, plan.goal, snapshot)
         activeTaskGoal = reply.heard
         taskObservationSnapshot = snapshot
         taskProgressLog.clear()
-        val engine = GenieTaskEngine(
+
+        lateinit var engine: GenieTaskEngine
+        engine = GenieTaskEngine(
             schedule = { delay, block -> handler.postDelayed(block, delay) },
             executor = object : GenieTaskExecutor {
                 override fun execute(command: GenieCommand, completion: (ActionResult) -> Unit) {
-                    executeTaskCommand(service, command, completion)
+                    executeTaskCommand(service, command, completion, context, engine)
                 }
                 override fun approvePending(completion: (ActionResult) -> Unit) {
-                    service.approvePendingAction(completion)
+                    if (taskEngine === engine) service.approvePendingAction(completion)
+                    else completion(ActionResult(ActionResultCode.STOPPED, "This task was replaced."))
                 }
             },
             onProgress = { progress ->
                 handler.post {
-                    taskProgressLog += progress.message
-                    while (taskProgressLog.size > 20) taskProgressLog.removeAt(0)
+                    if (taskEngine !== engine) return@post
+                    context.progressLog += progress.message
+                    while (context.progressLog.size > 20) context.progressLog.removeAt(0)
+                    taskProgressLog.clear()
+                    taskProgressLog.addAll(context.progressLog)
                     latestVoiceMessage = progress.message
                     latestProposal = "Task: ${progress.goal}\nProgress: ${progress.currentStep}/${progress.totalSteps}\nState: ${progress.state}"
                     if (progress.state == GenieTaskState.COMPLETED || progress.state == GenieTaskState.FAILED || progress.state == GenieTaskState.WAITING_FOR_APPROVAL) {
@@ -302,11 +322,6 @@ class OverlayService : Service() {
             }
         )
         taskEngine = engine
-        val plan = GenieTaskPlan(
-            id = "task-" + System.currentTimeMillis(),
-            goal = reply.heard,
-            commands = reply.commands
-        )
         if (!engine.start(plan)) {
             latestProposal = "Genie could not start this task plan."
             return latestProposal
@@ -318,65 +333,77 @@ class OverlayService : Service() {
     private fun executeTaskCommand(
         service: GenieAccessibilityService,
         command: GenieCommand,
-        completion: (ActionResult) -> Unit
+        completion: (ActionResult) -> Unit,
+        context: TaskRunContext,
+        engine: GenieTaskEngine
     ) {
+        if (taskEngine !== engine || engine.currentState() != GenieTaskState.RUNNING) {
+            completion(ActionResult(ActionResultCode.STOPPED, "This task is no longer active."))
+            return
+        }
         if (command == GenieCommand.Observe) {
             val fresh = service.observeScreen()
+            context.snapshot = fresh
             taskObservationSnapshot = fresh
-            val context = taskProgressLog.takeLast(12).joinToString("\n")
+            val progressContext = context.progressLog.takeLast(12).joinToString("\n")
                 .ifBlank { "The task has started. Continue from the current screen and do not repeat completed work." }
             val accepted = voiceController?.continueTask(
-                activeTaskGoal, context, fresh,
+                context.goal, progressContext, fresh,
                 onResult = { nextReply, nextSnapshot ->
-                    taskObservationSnapshot = nextSnapshot
-                    when (nextReply.kind) {
-                        "task" -> {
-                            if (taskEngine?.append(nextReply.commands) == true) {
-                                completion(ActionResult(ActionResultCode.VERIFIED, "Gemini planned the next task segment."))
-                            } else {
-                                completion(ActionResult(ActionResultCode.EXECUTION_FAILED, "Gemini returned no usable next commands or the task command limit was reached."))
+                    if (taskEngine !== engine || engine.currentState() != GenieTaskState.RUNNING) {
+                        null
+                    } else {
+                        context.snapshot = nextSnapshot
+                        taskObservationSnapshot = nextSnapshot
+                        when (nextReply.kind) {
+                            "task" -> {
+                                if (engine.append(nextReply.commands)) {
+                                    completion(ActionResult(ActionResultCode.VERIFIED, "Gemini planned the next task segment."))
+                                } else {
+                                    completion(ActionResult(ActionResultCode.EXECUTION_FAILED, "Gemini returned no usable next commands or the task command limit was reached."))
+                                }
+                                null
                             }
-                            null
-                        }
-                        "action" -> {
-                            val nextCommand = nextReply.action?.let(::commandFromProposedAction)
-                            if (nextCommand != null && taskEngine?.append(listOf(nextCommand)) == true) {
-                                completion(ActionResult(ActionResultCode.VERIFIED, "Gemini planned the next action."))
-                            } else {
-                                completion(ActionResult(ActionResultCode.EXECUTION_FAILED, "Gemini returned an invalid next action."))
+                            "action" -> {
+                                val nextCommand = nextReply.action?.let(::commandFromProposedAction)
+                                if (nextCommand != null && engine.append(listOf(nextCommand))) {
+                                    completion(ActionResult(ActionResultCode.VERIFIED, "Gemini planned the next action."))
+                                } else {
+                                    completion(ActionResult(ActionResultCode.EXECUTION_FAILED, "Gemini returned an invalid next action."))
+                                }
+                                null
                             }
-                            null
-                        }
-                        "done" -> {
-                            if (taskEngine?.append(listOf(GenieCommand.End)) == true) {
-                                completion(ActionResult(ActionResultCode.VERIFIED, "Gemini confirmed the task is complete."))
-                            } else {
-                                completion(ActionResult(ActionResultCode.EXECUTION_FAILED, "Could not close the completed task."))
+                            "done" -> {
+                                if (engine.append(listOf(GenieCommand.End))) {
+                                    completion(ActionResult(ActionResultCode.VERIFIED, "Gemini confirmed the task is complete."))
+                                } else {
+                                    completion(ActionResult(ActionResultCode.EXECUTION_FAILED, "Could not close the completed task."))
+                                }
+                                null
                             }
-                            null
-                        }
-                        else -> {
-                            latestVoiceMessage = nextReply.say
-                            taskEngine?.cancel()
-                            updatePanelVoiceStatus()
-                            completion(ActionResult(ActionResultCode.STOPPED, nextReply.say))
-                            nextReply.say
+                            else -> {
+                                latestVoiceMessage = nextReply.say
+                                engine.cancel()
+                                updatePanelVoiceStatus()
+                                completion(ActionResult(ActionResultCode.STOPPED, nextReply.say))
+                                nextReply.say
+                            }
                         }
                     }
                 },
                 onFailure = { message ->
-                    completion(ActionResult(ActionResultCode.EXECUTION_FAILED, "Task continuation failed: " + message))
+                    if (taskEngine === engine && engine.currentState() == GenieTaskState.RUNNING) {
+                        completion(ActionResult(ActionResultCode.EXECUTION_FAILED, "Task continuation failed: " + message))
+                    }
                 }
             ) ?: false
-            if (!accepted) completion(ActionResult(ActionResultCode.EXECUTION_FAILED, "Genie could not request the next task step."))
+            if (!accepted && taskEngine === engine && engine.currentState() == GenieTaskState.RUNNING) {
+                completion(ActionResult(ActionResultCode.EXECUTION_FAILED, "Genie could not request the next task step."))
+            }
             return
         }
 
-        val sourceSnapshot = taskObservationSnapshot
-            ?: run {
-                completion(ActionResult(ActionResultCode.REJECTED_TARGET, "Genie has no current task observation."))
-                return
-            }
+        val sourceSnapshot = context.snapshot
         val type: GenieActionType
         val targetId: Int?
         val text: String?
