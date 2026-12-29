@@ -301,9 +301,11 @@ class GenieAccessibilityService : AccessibilityService() {
 
     private fun collect(
         node: AccessibilityNodeInfo, output: MutableList<ScreenElement>, depth: Int,
-        sourcePackage: String?, sourceWindowId: String, idOffset: Int, registerTargets: Boolean = true
+        sourcePackage: String?, sourceWindowId: String, idOffset: Int,
+        registerTargets: Boolean = true, parentId: Int? = null
     ) {
         if (depth > 24 || output.size >= 250) return
+        var childParentId = parentId
         val rawText = node.text?.toString().orEmpty()
         val rawDescription = node.contentDescription?.toString().orEmpty()
         val raw = if (rawText.isNotBlank()) rawText else rawDescription
@@ -314,6 +316,7 @@ class GenieAccessibilityService : AccessibilityService() {
         }
         if (label.isNotBlank() || node.isClickable || node.isEditable || node.isScrollable) {
             val id = idOffset + output.size + 1
+            childParentId = id
             if (registerTargets) targets[id] = AccessibilityNodeInfo.obtain(node)
             val bounds = Rect()
             node.getBoundsInScreen(bounds)
@@ -327,12 +330,12 @@ class GenieAccessibilityService : AccessibilityService() {
                 }, label, node.isClickable, node.isEditable, node.isScrollable,
                 sourcePackage, sourceWindowId,
                 ScreenBounds(bounds.left, bounds.top, bounds.right, bounds.bottom),
-                node.isVisibleToUser, node.isEnabled, node.isPassword
+                node.isVisibleToUser, node.isEnabled, node.isPassword, parentId
             )
         }
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue
-            collect(child, output, depth + 1, sourcePackage, sourceWindowId, idOffset, registerTargets)
+            collect(child, output, depth + 1, sourcePackage, sourceWindowId, idOffset, registerTargets, childParentId)
             child.recycle()
         }
     }
