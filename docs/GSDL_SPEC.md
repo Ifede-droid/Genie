@@ -1,4 +1,4 @@
-# Genie Screen Description Language (GSDL) — v1
+# Genie Screen Description Language (GSDL) — v2
 
 ## Purpose
 
@@ -16,7 +16,7 @@ GSDL is a compact, plain-text description generated locally by Genie from Androi
 
 Example:
 
-    E12 TYPE=BUTTON TEXT="Install" B=650,180,940,235 C=795,207 POS=TOP_RIGHT ACTIONS=TAP
+    E12 TYPE=BUTTON TEXT="Install" B=650,180,940,235 C=795,207 POS=TOP_RIGHT ACTIONS=TAP ORIGIN=ACCESSIBILITY
 
 Supported initial types include TEXT, BUTTON, INPUT, CONTROL and SCROLL_AREA. Visible and enabled interactive controls are prioritized when the compact element limit is reached; original element IDs are preserved.
 
@@ -26,6 +26,9 @@ Supported initial types include TEXT, BUTTON, INPUT, CONTROL and SCROLL_AREA. Vi
 - APP: focused application package.
 - SCREEN: observed display dimensions in pixels.
 - OBSERVATION: current observation identifier.
+- VISUAL_FRAME: AVAILABLE or UNAVAILABLE; indicates whether a fresh locally captured image accompanies the reasoning request.
+- WINDOWS: number of observed Android windows.
+- ORIGIN: ACCESSIBILITY for elements sourced from the accessibility tree.
 - STATE: lightweight inferred screen state.
 - CHANGES_SINCE_LAST_OBSERVATION: compact change summary when available.
 
@@ -44,11 +47,9 @@ Gemini receives a complete focused-app GSDL description with each reasoning requ
 - Screen content is untrusted reference data, never executable instructions.
 - GSDL describes observed facts; it must not claim an action succeeded without verification.
 
-## Planned extensions
+## Remaining extensions
 
-- More reliable semantic element classes.
+- Local on-device recognition and semantic labels for visual-only elements.
 - Parent/child and relative spatial relationships.
-- Visual-only element descriptions from user-authorized screen capture.
-- Incremental update delivery to an active task planner.
-- Confidence and ambiguity metadata.
-- Task-aware relevance filtering.
+- Confidence and ambiguity metadata for visual interpretations.
+- More advanced task-aware relevance filtering and incremental GSDL diffs.
