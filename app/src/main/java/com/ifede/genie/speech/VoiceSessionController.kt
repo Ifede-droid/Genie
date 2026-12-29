@@ -114,6 +114,12 @@ class VoiceSessionController(
 
     fun isActive(): Boolean = currentSession?.active?.get() == true
 
+    fun speakTaskStatus(message: String) {
+        val session = currentSession ?: return
+        if (!session.active.get() || message.isBlank()) return
+        speakForSession(session, message.take(240))
+    }
+
     /**
      * Continues an active task using fresh screen context without fabricating silent audio.
      * Recording pauses while Gemini evaluates the next task segment.
