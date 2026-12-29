@@ -364,7 +364,9 @@ class GeminiReasoningProvider : ReasoningProvider {
                     GenieActionType.SCROLL_FORWARD, GenieActionType.SCROLL_BACKWARD -> target.scrollable
                     else -> false
                 }
-                if (!compatible) throw ProviderException("Gemini selected target ID $targetId, but Android reports that it is not compatible with $type. No action was taken.")
+                if (!compatible || !target.visible || !target.enabled) {
+                    throw ProviderException("Gemini selected target ID $targetId, but it is hidden, disabled or incompatible with $type. No action was taken.")
+                }
                 if (type == GenieActionType.TYPE_TEXT) {
                     if (textValue.isNullOrBlank() || textValue.length > MAX_PROPOSED_TEXT) {
                         throw ProviderException("Gemini proposed invalid text. No action was taken.")
