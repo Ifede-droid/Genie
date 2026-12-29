@@ -48,6 +48,6 @@ Commands are case-insensitive. Text in a TYPE command is preserved, including pi
 - Every action is validated again against a fresh observation.
 - The active app must remain the expected app unless Gemini explicitly replans after OBSERVE.
 - Hidden or disabled controls are rejected.
-- High-impact or ambiguous actions may pause for user approval.
+- High-impact or ambiguous actions may pause for user approval; approvals expire after 30 seconds and are invalidated by relevant screen changes or a replacement action.
 - Task cancellation prevents subsequent commands from running.
 - No task is reported complete merely because a gesture was accepted.
