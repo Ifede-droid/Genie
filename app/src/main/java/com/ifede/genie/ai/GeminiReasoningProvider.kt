@@ -363,16 +363,23 @@ class GeminiReasoningProvider : ReasoningProvider {
                 is String -> rawText
                 else -> throw ProviderException("Gemini proposed invalid text. No action was taken.")
             }
-            val swipeStartX = rawAction.opt("startX").let { if (it == JSONObject.NULL) null else (it as? Number)?.toInt() }
-            val swipeStartY = rawAction.opt("startY").let { if (it == JSONObject.NULL) null else (it as? Number)?.toInt() }
-            val swipeEndX = rawAction.opt("endX").let { if (it == JSONObject.NULL) null else (it as? Number)?.toInt() }
-            val swipeEndY = rawAction.opt("endY").let { if (it == JSONObject.NULL) null else (it as? Number)?.toInt() }
-            val swipeDurationMs = rawAction.opt("durationMs").let { if (it == JSONObject.NULL) null else (it as? Number)?.toInt() }
-            val tapX = rawAction.opt("tapX").let { if (it == null || it == JSONObject.NULL) null else (it as? Number)?.toInt() }
-            val tapY = rawAction.opt("tapY").let { if (it == null || it == JSONObject.NULL) null else (it as? Number)?.toInt() }
-            val tapDescription = rawAction.opt("tapDescription").let { if (it == null || it == JSONObject.NULL) null else it as? String }
+            val swipeStartX = optionalInteger(rawAction, "startX")
+            val swipeStartY = optionalInteger(rawAction, "startY")
+            val swipeEndX = optionalInteger(rawAction, "endX")
+            val swipeEndY = optionalInteger(rawAction, "endY")
+            val swipeDurationMs = optionalInteger(rawAction, "durationMs")
+            val tapX = optionalInteger(rawAction, "tapX")
+            val tapY = optionalInteger(rawAction, "tapY")
+            val rawTapDescription = rawAction.opt("tapDescription")
+            val tapDescription = when (rawTapDescription) {
+                null, JSONObject.NULL -> null
+                is String -> rawTapDescription
+                else -> throw ProviderException("Gemini supplied an invalid visual target description.")
+            }
             if (type in setOf(GenieActionType.GLOBAL_BACK, GenieActionType.GLOBAL_HOME)) {
-                if (targetId != null || textValue != null) throw ProviderException("Gemini proposed an invalid global navigation action. No action was taken.")
+                if (targetId != null || textValue != null ||
+                    listOf(swipeStartX, swipeStartY, swipeEndX, swipeEndY, swipeDurationMs, tapX, tapY).any { it != null } ||
+                    tapDescription != null) throw ProviderException("Gemini proposed an invalid global navigation action. No action was taken.")
             } else if (type == GenieActionType.SWIPE) {
                 if (targetId != null || textValue != null ||
                     listOf(swipeStartX, swipeStartY, swipeEndX, swipeEndY, swipeDurationMs).any { it == null } ||
@@ -384,10 +391,15 @@ class GeminiReasoningProvider : ReasoningProvider {
             } else if (type == GenieActionType.TAP_AT) {
                 if (targetId != null || textValue != null || tapX == null || tapY == null ||
                     tapX !in 20..980 || tapY !in 40..960 ||
+                    listOf(swipeStartX, swipeStartY, swipeEndX, swipeEndY, swipeDurationMs).any { it != null } ||
                     tapDescription.isNullOrBlank() || tapDescription.length > 80) {
                     throw ProviderException("Gemini proposed an invalid visual coordinate tap. No action was taken.")
                 }
             } else {
+                if (listOf(swipeStartX, swipeStartY, swipeEndX, swipeEndY, swipeDurationMs, tapX, tapY).any { it != null } ||
+                    tapDescription != null) {
+                    throw ProviderException("Gemini supplied coordinates for an action that does not accept them.")
+                }
                 val target = targetId?.let { allowedTargets[it] }
                     ?: throw ProviderException("Gemini selected target ID $targetId, but that ID is not present in the current focused-app observation. No action was taken.")
                 val compatible = when (type) {
@@ -456,6 +468,20 @@ class GeminiReasoningProvider : ReasoningProvider {
         }
         if (!compatible || !target.visible || !target.enabled) {
             throw ProviderException("Genie command target $targetId is hidden, disabled or incompatible with its command.")
+        }
+    }
+
+    private fun optionalInteger(json: JSONObject, key: String): Int? {
+        return when (val value = json.opt(key)) {
+            null, JSONObject.NULL -> null
+            is Number -> {
+                val integer = value.toInt()
+                if (value.toDouble() != integer.toDouble()) {
+                    throw ProviderException("Gemini supplied a non-integer value for '$key'.")
+                }
+                integer
+            }
+            else -> throw ProviderException("Gemini supplied an invalid integer for '$key'.")
         }
     }
 
