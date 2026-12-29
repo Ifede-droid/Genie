@@ -558,7 +558,11 @@ class GenieAccessibilityService : AccessibilityService() {
             GenieActionType.TYPE_TEXT -> !action.text.isNullOrBlank() &&
                 after.elements.any { it.label == action.text || it.label.contains(action.text) }
             GenieActionType.GLOBAL_BACK, GenieActionType.GLOBAL_HOME -> changed
-            else -> !lastGestureWasDispatched && changed || lastGestureWasDispatched && lastGestureCompleted == true
+            // A completed gesture is not proof that it hit the intended control.
+            // Require an observable UI change before advancing a task.
+            GenieActionType.CLICK, GenieActionType.TAP_AT,
+            GenieActionType.SCROLL_FORWARD, GenieActionType.SCROLL_BACKWARD,
+            GenieActionType.SWIPE -> changed && (!lastGestureWasDispatched || lastGestureCompleted == true)
         }
         lastGestureWasDispatched = false
         lastGestureCompleted = null
