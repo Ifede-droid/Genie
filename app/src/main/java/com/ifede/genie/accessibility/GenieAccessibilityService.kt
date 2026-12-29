@@ -412,7 +412,7 @@ class GenieAccessibilityService : AccessibilityService() {
         for (index in 0 until node.childCount) {
             val child = node.getChild(index) ?: continue
             val value = try {
-                if (child.isPassword) "" else {
+                if (child.isPassword || !child.isVisibleToUser || child.isClickable) "" else {
                     child.text?.toString()?.takeIf { it.isNotBlank() }
                         ?: child.contentDescription?.toString()?.takeIf { it.isNotBlank() }
                         ?: findDescendantLabel(child, depth + 1)
