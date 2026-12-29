@@ -31,7 +31,7 @@ Supported initial types include TEXT, BUTTON, INPUT, CONTROL and SCROLL_AREA. Vi
 
 ## Continuous awareness
 
-Genie listens to Android accessibility events and coalesces event bursts using a short debounce before refreshing its local screen model. The current implementation uses event-driven accessibility observation with window, content, scroll, text, click, focus, selection and windows-changed events. It does not yet capture visual-only icons or continuously stream screenshots to Gemini. Visual capture remains a separate next implementation milestone.
+Genie listens to Android accessibility events and coalesces event bursts using a short debounce before refreshing its local screen model. The current implementation uses event-driven accessibility observation with window, content, scroll, text, click, focus, selection and windows-changed events. On Android 11 and newer, Genie also captures a compressed visual frame after relevant events and keeps only the newest frame in memory. During a user-started reasoning or task session, a fresh frame may be sent alongside GSDL so Gemini can interpret visual-only controls. Genie does not continuously upload frames, and local on-device icon classification is not implemented yet. On older Android versions or when screenshot capture is unavailable, Genie falls back to accessibility-only GSDL.
 
 Gemini receives a complete focused-app GSDL description with each reasoning request. Unrelated system-window content is excluded from the GSDL description and change summary.
 
