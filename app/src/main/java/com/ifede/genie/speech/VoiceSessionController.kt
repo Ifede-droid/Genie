@@ -361,13 +361,31 @@ class VoiceSessionController(
                 "Genie will respect Google's retry delay. Further requests are paused for about " +
                     seconds + " seconds."
             }
-            failSession(session, error.message + "\n\n" + cooldownMessage)
+            recoverSession(session, error.message + "\n\n" + cooldownMessage)
         } catch (error: ProviderException) {
-            failSession(session, error.message ?: "Gemini request failed. Session stopped.")
+            val message = error.message ?: "Gemini request failed."
+            if (message.contains("HTTP 401") || message.contains("HTTP 403") ||
+                message.contains("authentication", ignoreCase = true) ||
+                message.contains("permission", ignoreCase = true)) {
+                failSession(session, message + " Session stopped.")
+            } else {
+                recoverSession(session, message + " You can try again when ready.")
+            }
         } catch (error: IOException) {
-            failSession(session, "Internet unavailable or the Gemini request failed. Session stopped.")
+            recoverSession(session, "Internet unavailable or the Gemini request failed. Genie is still listening; try again when the connection is ready.")
         } catch (error: Exception) {
             failSession(session, "Genie could not complete the request. Session stopped.")
+        }
+    }
+
+    private fun recoverSession(session: Session, message: String) {
+        if (!isCurrent(session)) return
+        session.thinking = false
+        session.lastSpeechAt = System.currentTimeMillis()
+        mainHandler.post {
+            if (!isCurrent(session)) return@post
+            listener.onError(message)
+            speakForSession(session, message.take(500))
         }
     }
 
