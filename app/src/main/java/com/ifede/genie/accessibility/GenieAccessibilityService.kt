@@ -62,6 +62,7 @@ class GenieAccessibilityService : AccessibilityService() {
     private val targets = mutableMapOf<Int, AccessibilityNodeInfo>()
     private var automationEnabled = true
     private var pendingConfirmation: GenieAction? = null
+    private var pendingConfirmationAtMillis = 0L
     @Volatile var lastVerification: ActionResult? = null
         private set
 
@@ -234,10 +235,11 @@ class GenieAccessibilityService : AccessibilityService() {
         currentObservationId = -1L
         lastSnapshot = null
         pendingConfirmation = null
+        pendingConfirmationAtMillis = 0L
         clearTargets()
     }
 
-    override fun onInterrupt() { pendingConfirmation = null }
+    override fun onInterrupt() { pendingConfirmation = null; pendingConfirmationAtMillis = 0L }
 
     override fun onDestroy() {
         stopAutomation()
@@ -427,6 +429,7 @@ class GenieAccessibilityService : AccessibilityService() {
         val label = actionTargetLabel(node)
         if (ActionPolicy.requiresConfirmation(action, label) && !approved) {
             pendingConfirmation = action
+            pendingConfirmationAtMillis = System.currentTimeMillis()
             return ActionResult(ActionResultCode.CONFIRMATION_REQUIRED, "This action needs your approval in the floating controls.")
         }
         val before = lastSnapshot
@@ -579,6 +582,7 @@ class GenieAccessibilityService : AccessibilityService() {
 
     fun cancelPendingAction() {
         pendingConfirmation = null
+        pendingConfirmationAtMillis = 0L
     }
 
     fun pendingActionSummary(): String {
@@ -596,7 +600,15 @@ class GenieAccessibilityService : AccessibilityService() {
             completion?.invoke(result)
             return result
         }
+        if (System.currentTimeMillis() - pendingConfirmationAtMillis > APPROVAL_TTL_MS) {
+            pendingConfirmation = null
+            pendingConfirmationAtMillis = 0L
+            val result = ActionResult(ActionResultCode.REJECTED_TARGET, "This approval expired because too much time passed. Observe the screen and request the action again.")
+            completion?.invoke(result)
+            return result
+        }
         pendingConfirmation = null
+        pendingConfirmationAtMillis = 0L
         val result = executeInternal(action, true, completion)
         if (completion != null && result.code != ActionResultCode.EXECUTED_PENDING_VERIFICATION) completion(result)
         return result
@@ -605,6 +617,7 @@ class GenieAccessibilityService : AccessibilityService() {
     fun stopAutomation() {
         automationEnabled = false
         pendingConfirmation = null
+        pendingConfirmationAtMillis = 0L
         latestFrameJpeg = null
         latestFrameAtMillis = 0L
         latestFrameObservationId = -1L
@@ -622,6 +635,7 @@ class GenieAccessibilityService : AccessibilityService() {
     companion object {
         private const val VERIFICATION_DELAY_MS = 650L
         private const val GESTURE_SETTLE_MS = 350L
+        private const val APPROVAL_TTL_MS = 30_000L
         private const val SCREEN_OBSERVATION_DEBOUNCE_MS = 90L
         private const val TAP_DURATION_MS = 90L
         private const val SCROLL_DURATION_MS = 380L
