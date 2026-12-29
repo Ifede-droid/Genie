@@ -371,10 +371,10 @@ class OverlayService : Service() {
 
     private fun commandFromProposedAction(action: ProposedAction): GenieCommand? {
         return when (action.type) {
-            GenieActionType.CLICK -> action.targetId?.let(GenieCommand::Tap)
+            GenieActionType.CLICK -> action.targetId?.let { GenieCommand.Tap(it) }
             GenieActionType.TYPE_TEXT -> action.targetId?.let { id -> action.text?.let { GenieCommand.TypeText(id, it) } }
-            GenieActionType.SCROLL_FORWARD -> action.targetId?.let(GenieCommand::ScrollForward)
-            GenieActionType.SCROLL_BACKWARD -> action.targetId?.let(GenieCommand::ScrollBackward)
+            GenieActionType.SCROLL_FORWARD -> action.targetId?.let { GenieCommand.ScrollForward(it) }
+            GenieActionType.SCROLL_BACKWARD -> action.targetId?.let { GenieCommand.ScrollBackward(it) }
             GenieActionType.SWIPE -> {
                 val sx = action.swipeStartX ?: return null
                 val sy = action.swipeStartY ?: return null
