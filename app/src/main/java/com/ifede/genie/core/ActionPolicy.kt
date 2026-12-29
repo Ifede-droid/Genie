@@ -19,7 +19,9 @@ object ActionPolicy {
         if (action.type == GenieActionType.TAP_AT) {
             val description = action.tapDescription.orEmpty().lowercase()
             val uncertainTerms = listOf("unknown", "unidentified", "unclear", "uncertain", "maybe", "not sure")
-            return description.isBlank() || highImpactTerms.any { term -> description.contains(term) } ||
+            val genericDescriptions = setOf("button", "icon", "control", "item", "element", "unknown control")
+            return description.isBlank() || description in genericDescriptions ||
+                highImpactTerms.any { term -> description.contains(term) } ||
                 uncertainTerms.any { term -> description.contains(term) }
         }
         if (action.type != GenieActionType.CLICK) return false
