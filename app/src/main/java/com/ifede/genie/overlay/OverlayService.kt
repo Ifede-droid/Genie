@@ -238,6 +238,9 @@ class OverlayService : Service() {
                     while (taskProgressLog.size > 20) taskProgressLog.removeAt(0)
                     latestVoiceMessage = progress.message
                     latestProposal = "Task: ${progress.goal}\nProgress: ${progress.currentStep}/${progress.totalSteps}\nState: ${progress.state}"
+                    if (progress.state == GenieTaskState.COMPLETED || progress.state == GenieTaskState.FAILED || progress.state == GenieTaskState.WAITING_FOR_APPROVAL) {
+                        voiceController?.speakTaskStatus(progress.message)
+                    }
                     updatePanelVoiceStatus()
                 }
             }
