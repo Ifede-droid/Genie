@@ -113,6 +113,52 @@ class VoiceSessionController(
 
     fun isActive(): Boolean = currentSession?.active?.get() == true
 
+    /**
+     * Continues an active task using fresh screen context without fabricating silent audio.
+     * Recording pauses while Gemini evaluates the next task segment.
+     */
+    fun continueTask(
+        goal: String,
+        taskContext: String,
+        snapshot: ScreenSnapshot,
+        onResult: (ReasoningReply, ScreenSnapshot) -> Unit,
+        onFailure: (String) -> Unit
+    ): Boolean {
+        val session = currentSession ?: return false
+        if (!session.active.get() || session.cancellation.isCancelled()) return false
+        session.thinking = true
+        notifyState(session, "Thinking")
+        executor.execute {
+            try {
+                session.cancellation.throwIfCancelled()
+                val context = "GOAL: " + goal.take(500) + "\nPROGRESS: " + taskContext.take(3_000) +
+                    "\nChoose the next safe commands from the CURRENT GSDL. Do not repeat completed actions."
+                val reply = provider.reason(
+                    session.apiKey,
+                    ReasoningRequest(null, snapshot, session.history.toList(), context),
+                    session.cancellation
+                )
+                session.cancellation.throwIfCancelled()
+                mainHandler.post {
+                    if (!isCurrent(session)) return@post
+                    session.thinking = false
+                    onResult(reply, snapshot)
+                    notifyState(session, "Listening")
+                }
+            } catch (_: InterruptedException) {
+                // Session cancellation intentionally discards stale continuation results.
+            } catch (error: Exception) {
+                mainHandler.post {
+                    if (!isCurrent(session)) return@post
+                    session.thinking = false
+                    onFailure(error.message?.takeIf { it.isNotBlank() } ?: "Gemini could not continue the task.")
+                    notifyState(session, "Listening")
+                }
+            }
+        }
+        return true
+    }
+
     private fun startSession() {
         mainHandler.post { tts.stop() }
         val apiKey = keyStore.read()
