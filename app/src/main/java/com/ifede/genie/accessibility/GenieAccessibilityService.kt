@@ -75,6 +75,9 @@ class GenieAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val changedEvent = event ?: return
         val eventPackage = changedEvent.packageName?.toString() ?: return
+        // Ignore Genie overlay UI events so pressing Approve or Stop does not invalidate
+        // the underlying app observation before the button handler runs.
+        if (eventPackage == packageName) return
         val relevant = when (changedEvent.eventType) {
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED,
