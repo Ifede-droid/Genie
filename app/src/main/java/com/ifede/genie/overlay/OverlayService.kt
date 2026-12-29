@@ -217,7 +217,7 @@ class OverlayService : Service() {
             latestProposal = "Task was not started: accessibility service is unavailable."
             return latestProposal
         }
-        taskEngine?.cancel()
+        cancelActiveTask()
         activeTaskGoal = reply.heard
         taskObservationSnapshot = snapshot
         taskProgressLog.clear()
