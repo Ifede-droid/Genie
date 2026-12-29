@@ -146,6 +146,7 @@ class GenieAccessibilityService : AccessibilityService() {
         val captureSnapshot = latestAwarenessSnapshot
         if (captureSnapshot == null ||
             containsSensitiveScreenContent(captureSnapshot) ||
+            captureSnapshot.observedWindows.count { it.type == "APPLICATION" } > 1 ||
             captureSnapshot.observedWindows.any { it.type != "APPLICATION" } ||
             hasBlockingNonApplicationWindow()) {
             latestFrameJpeg = null
