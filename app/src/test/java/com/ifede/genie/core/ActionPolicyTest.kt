@@ -83,4 +83,9 @@ class ActionPolicyTest {
         assertTrue(ActionPolicy.requiresConfirmation(action, null))
     }
 
+    @Test fun acceptsGlobalHomeAction() {
+        val action = GenieAction(type = GenieActionType.GLOBAL_HOME, observationId = 1)
+        assertNull(ActionPolicy.validate(action))
+    }
+
 }
