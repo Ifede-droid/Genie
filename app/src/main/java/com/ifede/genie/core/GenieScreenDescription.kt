@@ -31,6 +31,7 @@ object GenieScreenDescription {
                 .thenBy { it.id }
         )
         val elements = prioritized.take(limit)
+        val includedIds = elements.map { it.id }.toSet()
         append("\nELEMENTS: ").append(elements.size)
         elements.forEach { element ->
             append("\nE").append(element.id)
@@ -122,7 +123,8 @@ object GenieScreenDescription {
 
     private fun signature(element: ScreenElement): String =
         listOf(element.role, element.label, element.bounds?.toString().orEmpty(),
-            element.clickable.toString(), element.editable.toString(), element.scrollable.toString()).joinToString("|")
+            element.clickable.toString(), element.editable.toString(), element.scrollable.toString(),
+            element.parentId?.toString().orEmpty()).joinToString("|")
 
     private fun shortElement(element: ScreenElement): String =
         normalizeRole(element.role) + "#" + element.id + ":" + safe(element.label).ifBlank { "unlabelled" }
