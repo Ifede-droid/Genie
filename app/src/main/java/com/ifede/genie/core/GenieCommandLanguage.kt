@@ -56,6 +56,7 @@ object GenieCommandLanguage {
         }
         val endIndex = parsed.indexOfFirst { it == GenieCommand.End }
         if (endIndex >= 0 && endIndex != parsed.lastIndex) return null
+        if (endIndex >= 0 && parsed.take(endIndex).any { it == GenieCommand.Observe }) return null
         return parsed
     }
 }
