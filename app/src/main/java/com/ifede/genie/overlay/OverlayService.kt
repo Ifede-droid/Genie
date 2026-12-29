@@ -135,14 +135,14 @@ class OverlayService : Service() {
                             if (service.latestScreenJpeg() == null) {
                                 ActionResult(ActionResultCode.REJECTED_TARGET, "The visual frame is stale or the screen changed. Observe again before tapping.")
                             } else {
-                                service.execute(GenieAction(
+                                executeVoiceAction(service, GenieAction(
                                     type = GenieActionType.TAP_AT,
                                     tapX = reply.action.tapX,
                                     tapY = reply.action.tapY,
                                     tapDescription = reply.action.tapDescription,
                                     observationId = snapshot.observationId,
                                     expectedPackage = snapshot.packageName
-                                ))
+                                )))
                             }
                         } else {
                         // Re-observe immediately before execution. A model response may arrive
@@ -155,7 +155,7 @@ class OverlayService : Service() {
                                 type = reply.action.type,
                                 observationId = fresh.observationId,
                                 expectedPackage = fresh.packageName
-                            ))
+                            ))))
                         } else if (reply.action.type == GenieActionType.SWIPE) {
                             service.execute(GenieAction(
                                 type = GenieActionType.SWIPE,
@@ -227,6 +227,26 @@ class OverlayService : Service() {
         })
         showBubble()
         handler.postDelayed(autoTravel, 12000L)
+    }
+
+    private fun executeVoiceAction(
+        service: GenieAccessibilityService,
+        action: GenieAction
+    ): ActionResult {
+        return service.execute(action) { result ->
+            handler.post {
+                latestProposal = result.message
+                latestVoiceMessage = when (result.code) {
+                    ActionResultCode.EXECUTED_PENDING_VERIFICATION -> "Action sent. Genie is checking the screen."
+                    ActionResultCode.CONFIRMATION_REQUIRED -> "This action needs your on-screen approval."
+                    else -> result.message
+                }
+                updatePanelVoiceStatus()
+                if (result.code != ActionResultCode.EXECUTED_PENDING_VERIFICATION) {
+                    voiceController?.speakTaskStatus(result.message)
+                }
+            }
+        }
     }
 
     private fun startTask(reply: ReasoningReply, snapshot: ScreenSnapshot): String {
