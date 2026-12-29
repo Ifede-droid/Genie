@@ -345,6 +345,10 @@ class OverlayService : Service() {
             }
         }
         val fresh = service.observeScreen()
+        if (command is GenieCommand.TapAt && service.latestScreenJpeg(5_000L) == null) {
+            completion(ActionResult(ActionResultCode.REJECTED_INPUT, "Visual coordinate tap rejected because no recent screen frame is available."))
+            return
+        }
         if (fresh.packageName != sourceSnapshot.packageName) {
             completion(ActionResult(ActionResultCode.REJECTED_PACKAGE, "The active app changed. Task paused; an OBSERVE command is required before continuing."))
             return
