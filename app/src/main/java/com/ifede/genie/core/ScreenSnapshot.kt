@@ -11,7 +11,8 @@ data class ScreenElement(
     val sourceWindowId: String? = null,
     val bounds: ScreenBounds? = null,
     val visible: Boolean = true,
-    val enabled: Boolean = true
+    val enabled: Boolean = true,
+    val sensitive: Boolean = false
 )
 
 data class ObservedWindow(
