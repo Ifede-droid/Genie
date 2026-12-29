@@ -112,6 +112,12 @@ object GenieScreenDescription {
         else -> "TEXT"
     }
 
+    private fun confidence(element: ScreenElement): String = when {
+        !element.visible || !element.enabled -> "LOW"
+        element.label.isBlank() || element.bounds == null -> "MEDIUM"
+        else -> "HIGH"
+    }
+
     private fun actions(element: ScreenElement): String = buildList {
         if (element.clickable) add("TAP")
         if (element.editable) add("TYPE")
