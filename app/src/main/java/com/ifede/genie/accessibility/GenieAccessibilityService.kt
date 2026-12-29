@@ -337,7 +337,7 @@ class GenieAccessibilityService : AccessibilityService() {
         if (action.expectedPackage != null && action.expectedPackage != currentPackage)
             return ActionResult(ActionResultCode.REJECTED_PACKAGE, "The active app changed.")
         val node = action.targetId?.let { targets[it] }
-        if (action.type !in setOf(GenieActionType.GLOBAL_BACK, GenieActionType.SWIPE) && node == null)
+        if (action.type !in setOf(GenieActionType.GLOBAL_BACK, GenieActionType.SWIPE, GenieActionType.TAP_AT) && node == null)
             return ActionResult(ActionResultCode.REJECTED_TARGET, "That target is no longer available.")
         if (node != null && (!node.isVisibleToUser || !node.isEnabled))
             return ActionResult(ActionResultCode.REJECTED_TARGET, "The selected control is hidden or disabled.")
@@ -362,6 +362,7 @@ class GenieAccessibilityService : AccessibilityService() {
         // Prefer a real touch at the current on-screen bounds; accessibility click is a fallback
         // for controls that do not accept injected gestures.
         GenieActionType.CLICK -> node?.let { it.isEnabled && it.isVisibleToUser && (dispatchTap(it) || it.performAction(AccessibilityNodeInfo.ACTION_CLICK)) } ?: false
+        GenieActionType.TAP_AT -> dispatchNormalizedTap(action.tapX!!, action.tapY!!)
         GenieActionType.TYPE_TEXT -> {
             if (node?.isEditable != true || !node.isEnabled || !node.isVisibleToUser) false else {
                 val args = Bundle().apply {
@@ -389,6 +390,15 @@ class GenieAccessibilityService : AccessibilityService() {
             val endY = action.swipeEndY!! / max * (height - 1)
             dispatchPathGesture(startX, startY, endX, endY, action.swipeDurationMs!!.toLong())
         }
+    }
+
+    private fun dispatchNormalizedTap(x: Int, y: Int): Boolean {
+        val width = resources.displayMetrics.widthPixels.coerceAtLeast(1)
+        val height = resources.displayMetrics.heightPixels.coerceAtLeast(1)
+        val max = GenieAction.SWIPE_COORDINATE_MAX.toFloat()
+        val px = x / max * (width - 1)
+        val py = y / max * (height - 1)
+        return dispatchPathGesture(px, py, px + 1f, py + 1f, TAP_DURATION_MS)
     }
 
     private fun dispatchTap(node: AccessibilityNodeInfo): Boolean {
