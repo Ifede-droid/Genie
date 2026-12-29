@@ -53,4 +53,15 @@ class GenieTaskEngineTest {
         assertEquals(listOf(GenieCommand.Observe, GenieCommand.Back), executor.commands)
     }
 
+    @Test fun cancellationPreventsQueuedCommandsFromStarting() {
+        val queue = ArrayDeque<() -> Unit>()
+        val executor = FakeExecutor()
+        val engine = GenieTaskEngine({ _, block -> queue.addLast(block) }, executor, {})
+        engine.start(GenieTaskPlan("t5", "cancel", listOf(GenieCommand.Back)))
+        engine.cancel()
+        queue.removeFirst().invoke()
+        assertEquals(GenieTaskState.CANCELLED, engine.currentState())
+        assertTrue(executor.commands.isEmpty())
+    }
+
 }
