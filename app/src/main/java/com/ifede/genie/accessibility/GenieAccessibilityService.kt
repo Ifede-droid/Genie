@@ -5,6 +5,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.graphics.Path
+import android.graphics.Rect
 import android.accessibilityservice.GestureDescription
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityWindowInfo
@@ -15,8 +16,10 @@ import com.ifede.genie.core.ActionResult
 import com.ifede.genie.core.ActionResultCode
 import com.ifede.genie.core.GenieAction
 import com.ifede.genie.core.GenieActionType
+import com.ifede.genie.core.GenieScreenDescription
 import com.ifede.genie.core.ObservedWindow
 import com.ifede.genie.core.ScreenElement
+import com.ifede.genie.core.ScreenBounds
 import com.ifede.genie.core.ScreenSnapshot
 import java.util.concurrent.atomic.AtomicLong
 
@@ -26,18 +29,44 @@ class GenieAccessibilityService : AccessibilityService() {
     private var currentObservationId = 0L
     private var currentPackage: String? = null
     private var lastSnapshot: ScreenSnapshot? = null
+    @Volatile private var latestAwarenessSnapshot: ScreenSnapshot? = null
+    @Volatile private var latestAwarenessSummary: String = "INITIAL_SCREEN"
+    @Volatile private var latestAwarenessDescription: String = "GSDL_VERSION: 1\\nSTATE: WAITING_FOR_SCREEN"
+    private val screenObservationRunnable = Runnable {
+        if (!automationEnabled) return@Runnable
+        runCatching {
+            val fresh = observeForReasoning()
+            latestAwarenessSummary = GenieScreenDescription.diff(latestAwarenessSnapshot, fresh)
+            latestAwarenessSnapshot = fresh
+            latestAwarenessDescription = GenieScreenDescription.describe(fresh.copy(changeSummary = latestAwarenessSummary))
+        }
+    }
     private val targets = mutableMapOf<Int, AccessibilityNodeInfo>()
     private var automationEnabled = true
     private var pendingConfirmation: GenieAction? = null
     @Volatile var lastVerification: ActionResult? = null
         private set
 
-    override fun onServiceConnected() { instance = this; automationEnabled = true }
+    override fun onServiceConnected() {
+        instance = this
+        automationEnabled = true
+        scheduleScreenObservation(0L)
+    }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val eventPackage = event?.packageName?.toString() ?: return
         if (eventPackage != packageName && currentPackage != null) invalidateObservation()
+        // Accessibility events are the low-cost change signal. Coalesce bursts (for
+        // example, a whole list being rebound during scrolling) into one fresh read.
+        scheduleScreenObservation(SCREEN_OBSERVATION_DEBOUNCE_MS)
     }
+
+    private fun scheduleScreenObservation(delayMs: Long) {
+        handler.removeCallbacks(screenObservationRunnable)
+        handler.postDelayed(screenObservationRunnable, delayMs)
+    }
+
+    fun latestScreenDescription(): String = latestAwarenessDescription
 
     private fun invalidateObservation() {
         currentObservationId = -1L
@@ -101,8 +130,15 @@ class GenieAccessibilityService : AccessibilityService() {
             observed += ObservedWindow(windowId, windowTypeName(window.type), source, windowElements.size)
             root.recycle()
         }
-        return ScreenSnapshot(currentObservationId, primary, System.currentTimeMillis(), elements, observed)
-            .also { lastSnapshot = it }
+        val rawSnapshot = ScreenSnapshot(
+            currentObservationId, primary, System.currentTimeMillis(), elements, observed,
+            resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels
+        )
+        val changeSummary = GenieScreenDescription.diff(latestAwarenessSnapshot, rawSnapshot)
+        latestAwarenessSnapshot = rawSnapshot
+        latestAwarenessSummary = changeSummary
+        latestAwarenessDescription = GenieScreenDescription.describe(rawSnapshot.copy(changeSummary = changeSummary))
+        return rawSnapshot.copy(changeSummary = changeSummary).also { lastSnapshot = it }
     }
 
     /** Read-only observation for AI context; it must not clear pending approvals or replace action targets. */
@@ -125,7 +161,10 @@ class GenieAccessibilityService : AccessibilityService() {
             observed += ObservedWindow(windowId, windowTypeName(window.type), source, windowElements.size)
             root.recycle()
         }
-        return ScreenSnapshot(observationId, primary, System.currentTimeMillis(), elements, observed)
+        return ScreenSnapshot(
+            observationId, primary, System.currentTimeMillis(), elements, observed,
+            resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels
+        )
     }
 
     private fun collect(
@@ -144,6 +183,8 @@ class GenieAccessibilityService : AccessibilityService() {
         if (label.isNotBlank() || node.isClickable || node.isEditable || node.isScrollable) {
             val id = idOffset + output.size + 1
             if (registerTargets) targets[id] = AccessibilityNodeInfo.obtain(node)
+            val bounds = Rect()
+            node.getBoundsInScreen(bounds)
             output += ScreenElement(
                 id, when {
                     node.isEditable -> "input"
@@ -152,7 +193,9 @@ class GenieAccessibilityService : AccessibilityService() {
                     node.isClickable -> "button"
                     else -> "text"
                 }, label, node.isClickable, node.isEditable, node.isScrollable,
-                sourcePackage, sourceWindowId
+                sourcePackage, sourceWindowId,
+                ScreenBounds(bounds.left, bounds.top, bounds.right, bounds.bottom),
+                node.isVisibleToUser, node.isEnabled
             )
         }
         for (i in 0 until node.childCount) {
@@ -251,10 +294,10 @@ class GenieAccessibilityService : AccessibilityService() {
     fun stopAutomation() {
         automationEnabled = false
         pendingConfirmation = null
-        handler.removeCallbacksAndMessages(null)
+        handler.removeCallbacks(screenObservationRunnable)
         clearTargets()
     }
-    fun resumeAutomation() { automationEnabled = true }
+    fun resumeAutomation() { automationEnabled = true; scheduleScreenObservation(0L) }
     private fun clearTargets() {
         targets.values.forEach { runCatching { it.recycle() } }
         targets.clear()
@@ -262,6 +305,7 @@ class GenieAccessibilityService : AccessibilityService() {
 
     companion object {
         private const val VERIFICATION_DELAY_MS = 650L
+        private const val SCREEN_OBSERVATION_DEBOUNCE_MS = 90L
         @Volatile private var instance: GenieAccessibilityService? = null
         fun current(): GenieAccessibilityService? = instance
         fun approveFromOverlay(): ActionResult = instance?.approvePendingAction()
