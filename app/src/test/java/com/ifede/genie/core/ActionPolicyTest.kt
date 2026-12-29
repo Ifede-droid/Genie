@@ -64,4 +64,23 @@ class ActionPolicyTest {
         val action = GenieAction(type = GenieActionType.CLICK, targetId = 2, observationId = 1)
         assertTrue(ActionPolicy.requiresConfirmation(action, null))
     }
+    @Test fun acceptsDescribedVisualCoordinateTap() {
+        val action = GenieAction(type = GenieActionType.TAP_AT, tapX = 520, tapY = 430,
+            tapDescription = "search icon", observationId = 1)
+        assertNull(ActionPolicy.validate(action))
+        assertFalse(ActionPolicy.requiresConfirmation(action, null))
+    }
+
+    @Test fun rejectsInvalidVisualCoordinateTap() {
+        val action = GenieAction(type = GenieActionType.TAP_AT, tapX = 1200, tapY = 430,
+            tapDescription = "search icon", observationId = 1)
+        assertEquals(ActionResultCode.REJECTED_INPUT, ActionPolicy.validate(action)?.code)
+    }
+
+    @Test fun highImpactVisualCoordinateTapRequiresApproval() {
+        val action = GenieAction(type = GenieActionType.TAP_AT, tapX = 520, tapY = 430,
+            tapDescription = "delete account button", observationId = 1)
+        assertTrue(ActionPolicy.requiresConfirmation(action, null))
+    }
+
 }
