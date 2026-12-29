@@ -272,17 +272,26 @@ class GenieAccessibilityService : AccessibilityService() {
 
     private fun perform(action: GenieAction, node: AccessibilityNodeInfo?): Boolean = when (action.type) {
         GenieActionType.GLOBAL_BACK -> performGlobalAction(GLOBAL_ACTION_BACK)
-        GenieActionType.CLICK -> node?.isEnabled == true && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        // Prefer a real touch at the current on-screen bounds; accessibility click is a fallback
+        // for controls that do not accept injected gestures.
+        GenieActionType.CLICK -> node?.let { it.isEnabled && it.isVisibleToUser && (dispatchTap(it) || it.performAction(AccessibilityNodeInfo.ACTION_CLICK)) } ?: false
         GenieActionType.TYPE_TEXT -> {
-            if (node?.isEditable != true || !node.isEnabled) false else {
+            if (node?.isEditable != true || !node.isEnabled || !node.isVisibleToUser) false else {
                 val args = Bundle().apply {
                     putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, action.text)
                 }
+                node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
                 node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
             }
         }
-        GenieActionType.SCROLL_FORWARD -> node?.isScrollable == true && node.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
-        GenieActionType.SCROLL_BACKWARD -> node?.isScrollable == true && node.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)
+        GenieActionType.SCROLL_FORWARD -> node?.let {
+            it.isScrollable && it.isVisibleToUser && (dispatchScroll(it, forward = true) ||
+                it.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD))
+        } ?: false
+        GenieActionType.SCROLL_BACKWARD -> node?.let {
+            it.isScrollable && it.isVisibleToUser && (dispatchScroll(it, forward = false) ||
+                it.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD))
+        } ?: false
         GenieActionType.SWIPE -> {
             val width = resources.displayMetrics.widthPixels.coerceAtLeast(1)
             val height = resources.displayMetrics.heightPixels.coerceAtLeast(1)
@@ -291,10 +300,36 @@ class GenieAccessibilityService : AccessibilityService() {
             val startY = action.swipeStartY!! / max * (height - 1)
             val endX = action.swipeEndX!! / max * (width - 1)
             val endY = action.swipeEndY!! / max * (height - 1)
-            val path = Path().apply { moveTo(startX, startY); lineTo(endX, endY) }
-            val stroke = GestureDescription.StrokeDescription(path, 0L, action.swipeDurationMs!!.toLong())
-            dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null)
+            dispatchPathGesture(startX, startY, endX, endY, action.swipeDurationMs!!.toLong())
         }
+    }
+
+    private fun dispatchTap(node: AccessibilityNodeInfo): Boolean {
+        val bounds = Rect()
+        node.getBoundsInScreen(bounds)
+        if (bounds.isEmpty || bounds.width() <= 0 || bounds.height() <= 0) return false
+        val x = bounds.exactCenterX()
+        val y = bounds.exactCenterY()
+        return dispatchPathGesture(x, y, x, y, TAP_DURATION_MS)
+    }
+
+    private fun dispatchScroll(node: AccessibilityNodeInfo, forward: Boolean): Boolean {
+        val bounds = Rect()
+        node.getBoundsInScreen(bounds)
+        if (bounds.width() < MIN_GESTURE_REGION_PX || bounds.height() < MIN_GESTURE_REGION_PX) return false
+        val x = bounds.exactCenterX()
+        val inset = (bounds.height() * 0.22f).coerceAtMost(bounds.height() / 3f)
+        val top = bounds.top + inset
+        val bottom = bounds.bottom - inset
+        val startY = if (forward) bottom else top
+        val endY = if (forward) top else bottom
+        return dispatchPathGesture(x, startY, x, endY, SCROLL_DURATION_MS)
+    }
+
+    private fun dispatchPathGesture(startX: Float, startY: Float, endX: Float, endY: Float, durationMs: Long): Boolean {
+        val path = Path().apply { moveTo(startX, startY); lineTo(endX, endY) }
+        val stroke = GestureDescription.StrokeDescription(path, 0L, durationMs)
+        return dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null)
     }
 
     private fun verifyAfterAction(
@@ -360,6 +395,9 @@ class GenieAccessibilityService : AccessibilityService() {
     companion object {
         private const val VERIFICATION_DELAY_MS = 650L
         private const val SCREEN_OBSERVATION_DEBOUNCE_MS = 90L
+        private const val TAP_DURATION_MS = 90L
+        private const val SCROLL_DURATION_MS = 380L
+        private const val MIN_GESTURE_REGION_PX = 24
         @Volatile private var instance: GenieAccessibilityService? = null
         fun current(): GenieAccessibilityService? = instance
         fun approveFromOverlay(): ActionResult = instance?.approvePendingAction()
