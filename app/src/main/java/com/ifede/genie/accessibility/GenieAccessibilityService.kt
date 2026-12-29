@@ -146,13 +146,12 @@ class GenieAccessibilityService : AccessibilityService() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || !automationEnabled) return
         val captureSnapshot = lastSnapshot
         if (captureSnapshot == null || currentObservationId != captureSnapshot.observationId ||
-            containsSensitiveScreenContent(captureSnapshot) ||
-            captureSnapshot.observedWindows.count { it.type == "APPLICATION" } > 1 ||
-            captureSnapshot.observedWindows.any { it.type != "APPLICATION" } ||
-            hasBlockingNonApplicationWindow()) {
+            !isScreenshotAllowed(captureSnapshot)) {
             latestFrameJpeg = null
             latestFrameAtMillis = 0L
             latestFrameObservationId = -1L
+            screenshotSequence.incrementAndGet()
+            screenshotInFlight.set(false)
             return
         }
         val captureObservationId = currentObservationId
@@ -177,6 +176,13 @@ class GenieAccessibilityService : AccessibilityService() {
                                 System.currentTimeMillis() - captureStartedAt > MAX_SCREENSHOT_CALLBACK_AGE_MS ||
                                 currentObservationId != captureObservationId ||
                                 lastSnapshot?.observationId != captureObservationId) return
+                            val currentSnapshot = lastSnapshot
+                            if (currentSnapshot == null || !isScreenshotAllowed(currentSnapshot)) {
+                                latestFrameJpeg = null
+                                latestFrameAtMillis = 0L
+                                latestFrameObservationId = -1L
+                                return
+                            }
                             wrapped = Bitmap.wrapHardwareBuffer(hardware, screenshot.colorSpace)
                             bitmap = wrapped?.copy(Bitmap.Config.ARGB_8888, false)
                             if (bitmap != null) {
@@ -229,6 +235,12 @@ class GenieAccessibilityService : AccessibilityService() {
             if (screenshotSequence.get() == requestId) screenshotInFlight.set(false)
         }
     }
+
+    private fun isScreenshotAllowed(snapshot: ScreenSnapshot): Boolean =
+        !containsSensitiveScreenContent(snapshot) &&
+            snapshot.observedWindows.count { it.type == "APPLICATION" } <= 1 &&
+            snapshot.observedWindows.none { it.type != "APPLICATION" } &&
+            !hasBlockingNonApplicationWindow()
 
     private fun hasBlockingNonApplicationWindow(): Boolean {
         val screenArea = resources.displayMetrics.widthPixels.toLong() *
