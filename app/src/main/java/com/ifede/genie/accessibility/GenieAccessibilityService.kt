@@ -414,6 +414,10 @@ class GenieAccessibilityService : AccessibilityService() {
         onVerified: ((ActionResult) -> Unit)? = null
     ): ActionResult {
         if (!automationEnabled) return ActionResult(ActionResultCode.STOPPED, "Genie automation is stopped.")
+        if (!approved && pendingConfirmation != null) {
+            pendingConfirmation = null
+            pendingConfirmationAtMillis = 0L
+        }
         ActionPolicy.validate(action)?.let { return it }
         if (action.observationId != currentObservationId || lastSnapshot?.observationId != action.observationId)
             return ActionResult(ActionResultCode.REJECTED_TARGET, "The screen changed. Observe it again before acting.")
@@ -435,6 +439,7 @@ class GenieAccessibilityService : AccessibilityService() {
         val before = lastSnapshot
         if (!perform(action, node)) return ActionResult(ActionResultCode.EXECUTION_FAILED, "Android did not accept the action.")
         pendingConfirmation = null
+        pendingConfirmationAtMillis = 0L
         lastVerification = ActionResult(ActionResultCode.EXECUTED_PENDING_VERIFICATION,
             "Action started. Genie is checking the screen; it will not automatically retry.")
         val gestureDuration = when (action.type) {
