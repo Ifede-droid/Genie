@@ -37,6 +37,9 @@ class GenieAccessibilityService : AccessibilityService() {
     private val screenshotSequence = AtomicLong(0L)
     @Volatile private var latestFrameJpeg: ByteArray? = null
     @Volatile private var latestFrameAtMillis = 0L
+    @Volatile private var latestFrameObservationId = -1L
+    @Volatile private var lastGestureWasDispatched = false
+    @Volatile private var lastGestureCompleted: Boolean? = null
     private val handler = Handler(Looper.getMainLooper())
     private var currentObservationId = 0L
     private var currentPackage: String? = null
@@ -99,14 +102,16 @@ class GenieAccessibilityService : AccessibilityService() {
 
     /** Returns the newest locally captured visual frame when it is still fresh. */
     fun latestScreenJpeg(maxAgeMs: Long = 2_500L): ByteArray? {
-        if (System.currentTimeMillis() - latestFrameAtMillis > maxAgeMs) return null
+        val observationId = latestAwarenessSnapshot?.observationId ?: return null
+        if (latestFrameObservationId != observationId) return null
+        if (latestFrameAtMillis <= 0L || System.currentTimeMillis() - latestFrameAtMillis > maxAgeMs) return null
         return latestFrameJpeg?.copyOf()
     }
 
     /** Requests a fresh frame from a worker thread, waiting briefly without blocking the UI thread. */
     fun captureFreshScreenJpeg(timeoutMs: Long = 900L): ByteArray? {
         latestScreenJpeg(500L)?.let { return it }
-        if (Looper.myLooper() == Looper.getMainLooper()) return latestScreenJpeg(5_000L)
+        if (Looper.myLooper() == Looper.getMainLooper()) return latestScreenJpeg(500L)
         val previousTimestamp = latestFrameAtMillis
         handler.post { requestScreenshot() }
         val deadline = System.currentTimeMillis() + timeoutMs.coerceIn(100L, 2_000L)
@@ -121,7 +126,7 @@ class GenieAccessibilityService : AccessibilityService() {
                 return null
             }
         }
-        return latestScreenJpeg(5_000L)
+        return null
     }
 
     /**
@@ -130,11 +135,16 @@ class GenieAccessibilityService : AccessibilityService() {
      */
     private fun requestScreenshot() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || !automationEnabled) return
-        if (latestAwarenessSnapshot?.elements?.any { it.sensitive } == true) {
+        val captureSnapshot = latestAwarenessSnapshot
+        if (captureSnapshot == null ||
+            captureSnapshot.elements.any { it.sensitive } ||
+            captureSnapshot.observedWindows.any { it.type != "APPLICATION" }) {
             latestFrameJpeg = null
             latestFrameAtMillis = 0L
+            latestFrameObservationId = -1L
             return
         }
+        val captureObservationId = captureSnapshot.observationId
         if (!screenshotInFlight.compareAndSet(false, true)) return
         val requestId = screenshotSequence.incrementAndGet()
         handler.postDelayed({
@@ -146,40 +156,56 @@ class GenieAccessibilityService : AccessibilityService() {
                 screenshotExecutor,
                 object : TakeScreenshotCallback {
                     override fun onSuccess(screenshot: ScreenshotResult) {
-                        if (screenshotSequence.get() != requestId) return
+                        val hardware = screenshot.hardwareBuffer
+                        var wrapped: Bitmap? = null
+                        var bitmap: Bitmap? = null
+                        var scaled: Bitmap? = null
                         try {
-                            val hardware = screenshot.hardwareBuffer
-                            val wrapped = Bitmap.wrapHardwareBuffer(hardware, screenshot.colorSpace)
-                            val bitmap = wrapped?.copy(Bitmap.Config.ARGB_8888, false)
-                            wrapped?.recycle()
-                            hardware.close()
+                            if (screenshotSequence.get() != requestId ||
+                                latestAwarenessSnapshot?.observationId != captureObservationId) return
+                            wrapped = Bitmap.wrapHardwareBuffer(hardware, screenshot.colorSpace)
+                            bitmap = wrapped?.copy(Bitmap.Config.ARGB_8888, false)
                             if (bitmap != null) {
                                 val maxDimension = 1_280
                                 val scale = minOf(1f, maxDimension.toFloat() / maxOf(bitmap.width, bitmap.height))
-                                val scaled = if (scale < 1f) Bitmap.createScaledBitmap(
+                                scaled = if (scale < 1f) Bitmap.createScaledBitmap(
                                     bitmap, (bitmap.width * scale).toInt().coerceAtLeast(1),
                                     (bitmap.height * scale).toInt().coerceAtLeast(1), true
                                 ) else bitmap
                                 val output = ByteArrayOutputStream()
                                 scaled.compress(Bitmap.CompressFormat.JPEG, 68, output)
-                                if (scaled !== bitmap) scaled.recycle()
-                                bitmap.recycle()
                                 val bytes = output.toByteArray()
-                                if (bytes.isNotEmpty() && bytes.size <= MAX_SCREEN_FRAME_BYTES) {
+                                if (bytes.isNotEmpty() && bytes.size <= MAX_SCREEN_FRAME_BYTES &&
+                                    latestAwarenessSnapshot?.observationId == captureObservationId) {
                                     latestFrameJpeg = bytes
                                     latestFrameAtMillis = System.currentTimeMillis()
+                                    latestFrameObservationId = captureObservationId
+                                } else {
+                                    latestFrameJpeg = null
+                                    latestFrameAtMillis = 0L
+                                    latestFrameObservationId = -1L
                                 }
                             }
                         } catch (_: Exception) {
                             latestFrameJpeg = null
                             latestFrameAtMillis = 0L
+                            latestFrameObservationId = -1L
                         } finally {
+                            if (scaled != null && scaled !== bitmap) scaled.recycle()
+                            bitmap?.recycle()
+                            wrapped?.recycle()
+                            runCatching { hardware.close() }
                             screenshotInFlight.set(false)
                         }
                     }
 
                     override fun onFailure(errorCode: Int) {
-                        if (screenshotSequence.get() == requestId) screenshotInFlight.set(false)
+                        if (screenshotSequence.get() == requestId) {
+                            latestFrameJpeg = null
+                            latestFrameAtMillis = 0L
+                            latestFrameObservationId = -1L
+                            screenshotInFlight.set(false)
+                        }
                     }
                 }
             )
@@ -312,6 +338,7 @@ class GenieAccessibilityService : AccessibilityService() {
         val label = when {
             node.isPassword -> "••••••"
             raw.isNotBlank() -> raw.take(180)
+            node.isClickable -> findDescendantLabel(node, 0).take(180)
             else -> ""
         }
         if (label.isNotBlank() || node.isClickable || node.isEditable || node.isScrollable) {
@@ -338,6 +365,31 @@ class GenieAccessibilityService : AccessibilityService() {
             collect(child, output, depth + 1, sourcePackage, sourceWindowId, idOffset, registerTargets, childParentId)
             child.recycle()
         }
+    }
+
+    private fun findDescendantLabel(node: AccessibilityNodeInfo, depth: Int): String {
+        if (depth >= 5) return ""
+        for (index in 0 until node.childCount) {
+            val child = node.getChild(index) ?: continue
+            val value = try {
+                if (child.isPassword) "" else {
+                    child.text?.toString()?.takeIf { it.isNotBlank() }
+                        ?: child.contentDescription?.toString()?.takeIf { it.isNotBlank() }
+                        ?: findDescendantLabel(child, depth + 1)
+                }
+            } finally {
+                child.recycle()
+            }
+            if (value.isNotBlank()) return value
+        }
+        return ""
+    }
+
+    private fun actionTargetLabel(node: AccessibilityNodeInfo?): String {
+        if (node == null || node.isPassword) return ""
+        return node.text?.toString()?.takeIf { it.isNotBlank() }
+            ?: node.contentDescription?.toString()?.takeIf { it.isNotBlank() }
+            ?: findDescendantLabel(node, 0)
     }
 
     fun execute(action: GenieAction): ActionResult = executeInternal(action, false)
@@ -367,7 +419,7 @@ class GenieAccessibilityService : AccessibilityService() {
             return ActionResult(ActionResultCode.REJECTED_TARGET, "The selected control is hidden or disabled.")
         if (action.type == GenieActionType.TYPE_TEXT && node?.isPassword == true)
             return ActionResult(ActionResultCode.REJECTED_INPUT, "Genie will not enter text into password fields.")
-        val label = node?.let { it.text?.toString() ?: it.contentDescription?.toString() }
+        val label = actionTargetLabel(node)
         if (ActionPolicy.requiresConfirmation(action, label) && !approved) {
             pendingConfirmation = action
             return ActionResult(ActionResultCode.CONFIRMATION_REQUIRED, "This action needs your approval in the floating controls.")
@@ -377,7 +429,14 @@ class GenieAccessibilityService : AccessibilityService() {
         pendingConfirmation = null
         lastVerification = ActionResult(ActionResultCode.EXECUTED_PENDING_VERIFICATION,
             "Action started. Genie is checking the screen; it will not automatically retry.")
-        handler.postDelayed({ verifyAfterAction(action, before, onVerified) }, VERIFICATION_DELAY_MS)
+        val gestureDuration = when (action.type) {
+            GenieActionType.SWIPE -> action.swipeDurationMs?.toLong() ?: 0L
+            GenieActionType.SCROLL_FORWARD, GenieActionType.SCROLL_BACKWARD -> SCROLL_DURATION_MS
+            GenieActionType.CLICK, GenieActionType.TAP_AT -> TAP_DURATION_MS
+            else -> 0L
+        }
+        handler.postDelayed({ verifyAfterAction(action, before, onVerified) },
+            maxOf(VERIFICATION_DELAY_MS, gestureDuration + GESTURE_SETTLE_MS))
         return lastVerification!!
     }
 
@@ -450,8 +509,23 @@ class GenieAccessibilityService : AccessibilityService() {
 
     private fun dispatchPathGesture(startX: Float, startY: Float, endX: Float, endY: Float, durationMs: Long): Boolean {
         val path = Path().apply { moveTo(startX, startY); lineTo(endX, endY) }
-        val stroke = GestureDescription.StrokeDescription(path, 0L, durationMs)
-        return dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null)
+        val stroke = GestureDescription.StrokeDescription(path, 0L, durationMs.coerceIn(1L, 10_000L))
+        lastGestureCompleted = null
+        val accepted = dispatchGesture(
+            GestureDescription.Builder().addStroke(stroke).build(),
+            object : GestureResultCallback() {
+                override fun onCompleted(gestureDescription: GestureDescription?) {
+                    lastGestureCompleted = true
+                }
+                override fun onCancelled(gestureDescription: GestureDescription?) {
+                    lastGestureCompleted = false
+                }
+            },
+            handler
+        )
+        lastGestureWasDispatched = accepted
+        if (!accepted) lastGestureCompleted = false
+        return accepted
     }
 
     private fun verifyAfterAction(
@@ -463,13 +537,27 @@ class GenieAccessibilityService : AccessibilityService() {
             onVerified?.invoke(ActionResult(ActionResultCode.STOPPED, "Genie automation is stopped."))
             return
         }
+        if (lastGestureWasDispatched && lastGestureCompleted != true) {
+            val result = ActionResult(
+                ActionResultCode.VERIFICATION_UNCERTAIN,
+                if (lastGestureCompleted == false) "Android cancelled the touch gesture. No retry was made."
+                else "Android did not confirm completion of the touch gesture. No retry was made."
+            )
+            lastVerification = result
+            onVerified?.invoke(result)
+            return
+        }
         val after = observeScreen()
         val changed = before != null && (before.packageName != after.packageName ||
             before.elements.map { Triple(it.role, it.label, it.bounds) } != after.elements.map { Triple(it.role, it.label, it.bounds) })
         val verified = when (action.type) {
-            GenieActionType.TYPE_TEXT -> after.elements.any { it.label == action.text || it.label.contains(action.text.orEmpty()) }
-            else -> changed
+            GenieActionType.TYPE_TEXT -> !action.text.isNullOrBlank() &&
+                after.elements.any { it.label == action.text || it.label.contains(action.text) }
+            GenieActionType.GLOBAL_BACK, GenieActionType.GLOBAL_HOME -> changed
+            else -> !lastGestureWasDispatched && changed || lastGestureWasDispatched && lastGestureCompleted == true
         }
+        lastGestureWasDispatched = false
+        lastGestureCompleted = null
         val result = if (verified)
             ActionResult(ActionResultCode.VERIFIED, "The action result was verified.")
         else ActionResult(ActionResultCode.VERIFICATION_UNCERTAIN, "The action was accepted, but its result could not be confirmed. No retry was made.")
@@ -484,10 +572,7 @@ class GenieAccessibilityService : AccessibilityService() {
 
     fun pendingActionSummary(): String {
         val action = pendingConfirmation ?: return "No action is waiting for approval."
-        val label = action.targetId?.let { targets[it] }?.let {
-            it.text?.toString()?.takeIf(String::isNotBlank)
-                ?: it.contentDescription?.toString()?.takeIf(String::isNotBlank)
-        }.orEmpty()
+        val label = action.targetId?.let { targets[it] }?.let(::actionTargetLabel).orEmpty()
         return "App: ${currentPackage ?: "unknown"}\nAction: ${action.type.name}\nTarget: ${label.ifBlank { "Unlabelled control" }}"
     }
 
@@ -511,6 +596,7 @@ class GenieAccessibilityService : AccessibilityService() {
         pendingConfirmation = null
         latestFrameJpeg = null
         latestFrameAtMillis = 0L
+        latestFrameObservationId = -1L
         screenshotSequence.incrementAndGet()
         screenshotInFlight.set(false)
         handler.removeCallbacks(screenObservationRunnable)
@@ -524,6 +610,7 @@ class GenieAccessibilityService : AccessibilityService() {
 
     companion object {
         private const val VERIFICATION_DELAY_MS = 650L
+        private const val GESTURE_SETTLE_MS = 350L
         private const val SCREEN_OBSERVATION_DEBOUNCE_MS = 90L
         private const val TAP_DURATION_MS = 90L
         private const val SCROLL_DURATION_MS = 380L
