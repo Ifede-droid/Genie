@@ -431,6 +431,10 @@ class GenieAccessibilityService : AccessibilityService() {
         Toast.makeText(this, result.message, Toast.LENGTH_SHORT).show()
     }
 
+    fun cancelPendingAction() {
+        pendingConfirmation = null
+    }
+
     fun pendingActionSummary(): String {
         val action = pendingConfirmation ?: return "No action is waiting for approval."
         val label = action.targetId?.let { targets[it] }?.let {
@@ -489,6 +493,7 @@ class GenieAccessibilityService : AccessibilityService() {
         }
         fun pendingSummary(): String = instance?.pendingActionSummary()
             ?: "Genie screen observation is unavailable."
+        fun cancelPendingFromOverlay() { instance?.cancelPendingAction() }
         fun stopFromOverlay() { instance?.stopAutomation() }
     }
 }
