@@ -74,6 +74,20 @@ class GenieTaskEngineTest {
         assertFalse(engine.start(GenieTaskPlan("stale", "stale target plan", listOf(GenieCommand.Observe, GenieCommand.Tap(2)))))
     }
 
+    @Test fun executorExceptionFailsTaskInsteadOfLeavingItRunning() {
+        val queue = ArrayDeque<() -> Unit>()
+        val executor = object : GenieTaskExecutor {
+            override fun execute(command: GenieCommand, completion: (ActionResult) -> Unit) {
+                throw IllegalStateException("test failure")
+            }
+            override fun approvePending(completion: (ActionResult) -> Unit) {}
+        }
+        val engine = GenieTaskEngine({ _, block -> queue.addLast(block) }, executor, {})
+        assertTrue(engine.start(GenieTaskPlan("throws", "executor exception", listOf(GenieCommand.Back))))
+        queue.removeFirst().invoke()
+        assertEquals(GenieTaskState.FAILED, engine.currentState())
+    }
+
     @Test fun lateVerificationCallbackCannotResumeCancelledTask() {
         val queue = ArrayDeque<() -> Unit>()
         val executor = FakeExecutor()
