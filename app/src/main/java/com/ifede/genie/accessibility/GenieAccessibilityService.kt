@@ -237,32 +237,11 @@ class GenieAccessibilityService : AccessibilityService() {
     }
 
     private fun isScreenshotAllowed(snapshot: ScreenSnapshot): Boolean =
+        // Allow ordinary keyboards and system overlays during testing; otherwise typing
+        // and common permission/status UI would unnecessarily disable visual reasoning.
+        // Keep the two high-value exclusions: detected sensitive fields and multi-app views.
         !containsSensitiveScreenContent(snapshot) &&
-            snapshot.observedWindows.count { it.type == "APPLICATION" } <= 1 &&
-            snapshot.observedWindows.none { it.type != "APPLICATION" } &&
-            !hasBlockingNonApplicationWindow()
-
-    private fun hasBlockingNonApplicationWindow(): Boolean {
-        val screenArea = resources.displayMetrics.widthPixels.toLong() *
-            resources.displayMetrics.heightPixels.toLong()
-        if (screenArea <= 0L) return true
-        return runCatching {
-            windows.any { window ->
-                when (window.type) {
-                    AccessibilityWindowInfo.TYPE_INPUT_METHOD -> true
-                    AccessibilityWindowInfo.TYPE_SYSTEM -> {
-                        val bounds = Rect()
-                        window.getBoundsInScreen(bounds)
-                        val area = bounds.width().toLong() * bounds.height().toLong()
-                        val wideOverlay = bounds.width() >= resources.displayMetrics.widthPixels / 2 &&
-                            bounds.height() >= resources.displayMetrics.heightPixels / 20
-                        area >= screenArea / 20L || wideOverlay
-                    }
-                    else -> false
-                }
-            }
-        }.getOrDefault(true)
-    }
+            snapshot.observedWindows.count { it.type == "APPLICATION" } == 1
 
     private fun containsSensitiveScreenContent(snapshot: ScreenSnapshot): Boolean {
         val markers = listOf(
