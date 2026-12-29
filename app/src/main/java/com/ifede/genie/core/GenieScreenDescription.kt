@@ -44,6 +44,9 @@ object GenieScreenDescription {
                 append(" POS=").append(position(b))
             }
             append(" ACTIONS=").append(actions(element))
+                .append(" ORIGIN=ACCESSIBILITY")
+                .append(" CONFIDENCE=").append(confidence(element))
+            element.parentId?.takeIf { it in includedIds }?.let { append(" PARENT=E").append(it) }
             if (!element.visible) append(" VISIBLE=NO")
             if (!element.enabled) append(" ENABLED=NO")
         }
