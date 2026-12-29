@@ -240,8 +240,14 @@ class VoiceSessionController(
                 }
 
                 val count = activeRecorder.read(readBuffer, 0, readBuffer.size, AudioRecord.READ_BLOCKING)
+                if (count == AudioRecord.ERROR_DEAD_OBJECT) {
+                    throw IOException("Microphone became unavailable.")
+                }
+                if (count == AudioRecord.ERROR_INVALID_OPERATION || count == AudioRecord.ERROR_BAD_VALUE) {
+                    throw IOException("Microphone returned an invalid audio read result.")
+                }
                 if (count <= 0) {
-                    if (count == AudioRecord.ERROR_DEAD_OBJECT) throw IOException("Microphone became unavailable.")
+                    Thread.sleep(10L)
                     continue
                 }
                 val rms = calculateRms(readBuffer, count)
