@@ -159,6 +159,7 @@ class OverlayService : Service() {
                                     candidate.label == oldTarget.label &&
                                     when (reply.action.type) {
                                         GenieActionType.CLICK -> candidate.clickable
+                                        GenieActionType.TAP_AT -> false
                                         GenieActionType.TYPE_TEXT -> candidate.editable
                                         GenieActionType.SCROLL_FORWARD, GenieActionType.SCROLL_BACKWARD -> candidate.scrollable
                                         GenieActionType.SWIPE, GenieActionType.GLOBAL_BACK -> false
@@ -316,6 +317,9 @@ class OverlayService : Service() {
         val type: GenieActionType
         val targetId: Int?
         val text: String?
+        var tapX: Int? = null
+        var tapY: Int? = null
+        var tapDescription: String? = null
         var swipeStartX: Int? = null
         var swipeStartY: Int? = null
         var swipeEndX: Int? = null
@@ -323,6 +327,10 @@ class OverlayService : Service() {
         var swipeDurationMs: Int? = null
         when (command) {
             is GenieCommand.Tap -> { type = GenieActionType.CLICK; targetId = command.targetId; text = null }
+            is GenieCommand.TapAt -> {
+                type = GenieActionType.TAP_AT; targetId = null; text = null
+                tapX = command.x; tapY = command.y; tapDescription = command.description
+            }
             is GenieCommand.TypeText -> { type = GenieActionType.TYPE_TEXT; targetId = command.targetId; text = command.text }
             is GenieCommand.ScrollForward -> { type = GenieActionType.SCROLL_FORWARD; targetId = command.targetId; text = null }
             is GenieCommand.ScrollBackward -> { type = GenieActionType.SCROLL_BACKWARD; targetId = command.targetId; text = null }
@@ -366,6 +374,7 @@ class OverlayService : Service() {
         service.execute(
             GenieAction(
                 type = type, targetId = resolvedTargetId, text = text,
+                tapX = tapX, tapY = tapY, tapDescription = tapDescription,
                 swipeStartX = swipeStartX, swipeStartY = swipeStartY,
                 swipeEndX = swipeEndX, swipeEndY = swipeEndY,
                 swipeDurationMs = swipeDurationMs,
@@ -378,6 +387,7 @@ class OverlayService : Service() {
     private fun commandFromProposedAction(action: ProposedAction): GenieCommand? {
         return when (action.type) {
             GenieActionType.CLICK -> action.targetId?.let { GenieCommand.Tap(it) }
+            GenieActionType.TAP_AT -> null
             GenieActionType.TYPE_TEXT -> action.targetId?.let { id -> action.text?.let { GenieCommand.TypeText(id, it) } }
             GenieActionType.SCROLL_FORWARD -> action.targetId?.let { GenieCommand.ScrollForward(it) }
             GenieActionType.SCROLL_BACKWARD -> action.targetId?.let { GenieCommand.ScrollBackward(it) }
