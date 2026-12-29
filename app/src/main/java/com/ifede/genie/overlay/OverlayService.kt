@@ -132,8 +132,9 @@ class OverlayService : Service() {
                         // Visual coordinates are bound to the exact observation/frame Gemini saw.
                         // Do not refresh and silently reuse those coordinates on a different frame.
                         if (reply.action.type == GenieActionType.TAP_AT) {
-                            if (service.latestScreenJpeg() == null) {
-                                ActionResult(ActionResultCode.REJECTED_TARGET, "The visual frame is stale or the screen changed. Observe again before tapping.")
+                            val freshCheck = service.observeForReasoning()
+                            if (!sameScreenState(snapshot, freshCheck) || service.latestScreenJpeg() == null) {
+                                ActionResult(ActionResultCode.REJECTED_TARGET, "The visual frame or screen observation is stale. Observe again before tapping.")
                             } else {
                                 executeVoiceAction(service, GenieAction(
                                     type = GenieActionType.TAP_AT,
@@ -150,6 +151,8 @@ class OverlayService : Service() {
                         val fresh = service.observeScreen()
                         if (fresh.packageName != snapshot.packageName) {
                             ActionResult(ActionResultCode.REJECTED_PACKAGE, "The active app changed while Genie was reasoning. Please try again.")
+                        } else if (!sameScreenState(snapshot, fresh)) {
+                            ActionResult(ActionResultCode.REJECTED_TARGET, "The screen changed while Gemini was reasoning. Genie needs a fresh request before acting.")
                         } else if (reply.action.type in setOf(GenieActionType.GLOBAL_BACK, GenieActionType.GLOBAL_HOME)) {
                             executeVoiceAction(service, GenieAction(
                                 type = reply.action.type,
@@ -227,6 +230,22 @@ class OverlayService : Service() {
         })
         showBubble()
         handler.postDelayed(autoTravel, 12000L)
+    }
+
+    private fun sameScreenState(expected: ScreenSnapshot, actual: ScreenSnapshot): Boolean {
+        if (expected.packageName != actual.packageName) return false
+        fun signature(snapshot: ScreenSnapshot): List<List<Any?>> =
+            snapshot.elements
+                .filter { it.sourcePackage == snapshot.packageName }
+                .sortedBy { it.id }
+                .map { element ->
+                    listOf(
+                        element.id, element.role, element.label, element.bounds,
+                        element.clickable, element.editable, element.scrollable,
+                        element.visible, element.enabled, element.sensitive, element.parentId
+                    )
+                }
+        return signature(expected) == signature(actual)
     }
 
     private fun executeVoiceAction(
@@ -390,8 +409,9 @@ class OverlayService : Service() {
             }
         }
         if (command is GenieCommand.TapAt) {
-            if (service.latestScreenJpeg() == null) {
-                completion(ActionResult(ActionResultCode.REJECTED_INPUT, "Visual coordinate tap rejected because its exact screen frame is stale or unavailable."))
+            val freshCheck = service.observeForReasoning()
+            if (!sameScreenState(sourceSnapshot, freshCheck) || service.latestScreenJpeg() == null) {
+                completion(ActionResult(ActionResultCode.REJECTED_INPUT, "Visual coordinate tap rejected because its exact screen frame or observation is stale."))
                 return
             }
             service.execute(
@@ -408,6 +428,10 @@ class OverlayService : Service() {
         val fresh = service.observeScreen()
         if (fresh.packageName != sourceSnapshot.packageName) {
             completion(ActionResult(ActionResultCode.REJECTED_PACKAGE, "The active app changed. Task paused; an OBSERVE command is required before continuing."))
+            return
+        }
+        if (!sameScreenState(sourceSnapshot, fresh)) {
+            completion(ActionResult(ActionResultCode.REJECTED_TARGET, "The screen changed since the last OBSERVE. Task paused; request fresh GSDL before continuing."))
             return
         }
         val resolvedTargetId = if (targetId == null) null else {
