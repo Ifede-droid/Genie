@@ -103,6 +103,27 @@ class GenieAccessibilityService : AccessibilityService() {
         return latestFrameJpeg?.copyOf()
     }
 
+    /** Requests a fresh frame from a worker thread, waiting briefly without blocking the UI thread. */
+    fun captureFreshScreenJpeg(timeoutMs: Long = 900L): ByteArray? {
+        latestScreenJpeg(500L)?.let { return it }
+        if (Looper.myLooper() == Looper.getMainLooper()) return latestScreenJpeg(5_000L)
+        val previousTimestamp = latestFrameAtMillis
+        handler.post { requestScreenshot() }
+        val deadline = System.currentTimeMillis() + timeoutMs.coerceIn(100L, 2_000L)
+        while (System.currentTimeMillis() < deadline) {
+            val capturedAt = latestFrameAtMillis
+            val frame = latestFrameJpeg
+            if (frame != null && capturedAt > previousTimestamp) return frame.copyOf()
+            try {
+                Thread.sleep(25L)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return null
+            }
+        }
+        return latestScreenJpeg(5_000L)
+    }
+
     /**
      * Event-driven visual capture. The frame stays in memory and is only attached to a
      * Gemini request while a user-started reasoning/task session is active.
