@@ -30,6 +30,7 @@ Supported initial types include TEXT, BUTTON, INPUT, CONTROL and SCROLL_AREA. Vi
 - WINDOWS: number of observed Android windows.
 - ORIGIN: ACCESSIBILITY for elements sourced from the accessibility tree.
 - PARENT: parent element ID when the accessibility hierarchy exposes a useful parent.
+- CONFIDENCE: HIGH for visible, enabled, labelled elements with bounds; MEDIUM for incomplete metadata; LOW for hidden or disabled elements.
 - STATE: lightweight inferred screen state.
 - CHANGES_SINCE_LAST_OBSERVATION: compact change summary when available.
 
