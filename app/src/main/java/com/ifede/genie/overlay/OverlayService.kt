@@ -159,7 +159,7 @@ class OverlayService : Service() {
                                     candidate.label == oldTarget.label &&
                                     when (reply.action.type) {
                                         GenieActionType.CLICK -> candidate.clickable
-                                        GenieActionType.TAP_AT -> false
+                                        GenieActionType.TAP_AT, GenieActionType.GLOBAL_HOME -> false
                                         GenieActionType.TYPE_TEXT -> candidate.editable
                                         GenieActionType.SCROLL_FORWARD, GenieActionType.SCROLL_BACKWARD -> candidate.scrollable
                                         GenieActionType.SWIPE, GenieActionType.GLOBAL_BACK -> false
@@ -347,6 +347,7 @@ class OverlayService : Service() {
                 swipeEndX = command.endX; swipeEndY = command.endY; swipeDurationMs = command.durationMs
             }
             GenieCommand.Back -> { type = GenieActionType.GLOBAL_BACK; targetId = null; text = null }
+            GenieCommand.Home -> { type = GenieActionType.GLOBAL_HOME; targetId = null; text = null }
             is GenieCommand.Wait, GenieCommand.Observe, GenieCommand.End -> {
                 completion(ActionResult(ActionResultCode.SUCCESS, "Command completed.")); return
             }
@@ -411,6 +412,7 @@ class OverlayService : Service() {
                 GenieCommand.Swipe(sx, sy, ex, ey, duration)
             }
             GenieActionType.GLOBAL_BACK -> GenieCommand.Back
+            GenieActionType.GLOBAL_HOME -> GenieCommand.Home
         }
     }
 
